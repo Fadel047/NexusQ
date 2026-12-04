@@ -1,13 +1,32 @@
-﻿# NexusQ - core
+# NexusQ Core
 
-Module of the NexusQ quantitative finance library.
+The `core` module provides the fundamental types and utilities shared across the NexusQ library.
 
-## Responsibilities
+## Components
 
-To be defined as the module is developed.
+| Component | Description |
+|---|---|
+| `types/numeric.hpp` | Fundamental numeric types and utilities |
+| `types/date.hpp` | Calendar date representation using C++20 Chrono |
+| `types/time.hpp` | Time-of-day representation |
+| `types/identifiers.hpp` | Strongly typed identifiers |
+| `errors/exceptions.hpp` | NexusQ exception hierarchy |
+| `version.hpp` | Library version information |
 
-## Structure
+## Design principles
 
-- include/: public headers
-- src/: implementation files
-- tests/: module tests
+- C++20 standard.
+- Minimal dependencies, relying primarily on the standard library.
+- Strong typing where it improves correctness.
+- Lightweight, reusable interfaces.
+- No dependency on other NexusQ modules.
+
+## Testing
+
+Core unit tests are maintained in the root `tests/` directory and use GoogleTest.
+
+## Namespace
+
+All core components are defined in:
+
+`nexusq::core`
