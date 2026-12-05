@@ -10,3 +10,9 @@ target_include_directories(nexusq_math
 target_compile_features(nexusq_math
     INTERFACE cxx_std_20
 )
+
+target_link_libraries(nexusq_math
+    INTERFACE
+        NexusQ::core
+        Eigen3::Eigen
+)

@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <cstdint>
+
 
 namespace nexusq::core {
 
@@ -13,6 +15,7 @@ using Real    = double;
 using Integer = std::int64_t;
 using Size    = std::size_t;
 using Index   = std::ptrdiff_t;
+using UInt64 = std::uint64_t;
 
 namespace constants {
 

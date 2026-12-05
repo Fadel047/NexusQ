@@ -29,3 +29,12 @@ target_link_libraries(nexusq_core_tests
 include(GoogleTest)
 
 gtest_discover_tests(nexusq_core_tests)
+
+add_executable(nexusq_math_tests math_tests.cpp)
+
+target_link_libraries(nexusq_math_tests
+    PRIVATE
+        NexusQ::math
+        GTest::gtest_main)
+
+gtest_discover_tests(nexusq_math_tests)

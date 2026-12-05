@@ -1,4 +1,5 @@
-﻿cmake_minimum_required(VERSION 3.20)
+﻿
+cmake_minimum_required(VERSION 3.20)
 
 project(NexusQ
     VERSION 0.1.0
@@ -12,6 +13,25 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(NEXUSQ_BUILD_TESTS "Build NexusQ tests" ON)
 option(NEXUSQ_BUILD_EXAMPLES "Build NexusQ examples" ON)
+
+include(FetchContent)
+
+# Eigen
+FetchContent_Declare(
+    Eigen3
+    URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+
+set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_CMAKE_PACKAGE OFF CACHE BOOL "" FORCE)
+
+FetchContent_MakeAvailable(Eigen3)
 
 # Library modules
 add_subdirectory(libs/core)
