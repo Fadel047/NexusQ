@@ -5,6 +5,7 @@
 #include <algorithm> 
 #include <utility>
 #include <limits>
+#include <Eigen/Sparse>
 
 
 #include "quant/core/errors/exceptions.hpp"
@@ -46,6 +47,18 @@
 #include "quant/math/random/latin_hypercube_sampler.hpp"
 #include "quant/math/random/van_der_corput_sequence.hpp"
 #include "quant/math/random/sobol_sequence.hpp"
+#include "quant/math/linear_algebra/lu.hpp"
+#include "quant/math/linear_algebra/qr.hpp"
+#include "quant/math/linear_algebra/ldlt.hpp"
+#include "quant/math/linear_algebra/eigen_decomposition.hpp"
+#include "quant/math/linear_algebra/svd.hpp"
+#include "quant/math/linear_algebra/matrix_inverse.hpp"
+#include "quant/math/linear_algebra/determinant.hpp"
+#include "quant/math/linear_algebra/matrix_norm.hpp"
+#include "quant/math/linear_algebra/linear_solver.hpp"
+#include "quant/math/linear_algebra/least_squares.hpp"
+#include "quant/math/linear_algebra/tridiagonal_solver.hpp"
+#include "quant/math/linear_algebra/sparse_solver.hpp"
 
 
 using namespace nexusq::math;
@@ -73,6 +86,141 @@ TEST(LinearAlgebraTests, MatrixMultiplication) {
 
     EXPECT_DOUBLE_EQ(C(0, 0), 19.0);
     EXPECT_DOUBLE_EQ(C(1, 1), 50.0);}
+
+TEST(CholeskyTests, ReconstructsPositiveDefiniteMatrix) {
+    Matrix matrix(3, 3);
+
+    matrix << 4.0, 2.0, 2.0,
+              2.0, 5.0, 1.0,
+              2.0, 1.0, 3.0;
+
+    const Matrix lower = cholesky(matrix);
+
+    EXPECT_TRUE(
+        (lower * lower.transpose()).isApprox(matrix, 1e-12)
+    );
+}
+
+TEST(CholeskyTests, ReturnsLowerTriangularMatrix) {
+    Matrix matrix(3, 3);
+
+    matrix << 4.0, 2.0, 2.0,
+              2.0, 5.0, 1.0,
+              2.0, 1.0, 3.0;
+
+    const Matrix lower = cholesky(matrix);
+
+    EXPECT_NEAR(lower(0, 1), 0.0, 1e-14);
+    EXPECT_NEAR(lower(0, 2), 0.0, 1e-14);
+    EXPECT_NEAR(lower(1, 2), 0.0, 1e-14);
+}
+
+TEST(CholeskyTests, HandlesDiagonalMatrix) {
+    Matrix matrix = Matrix::Zero(3, 3);
+
+    matrix.diagonal() << 4.0, 9.0, 16.0;
+
+    const Matrix lower = cholesky(matrix);
+
+    EXPECT_NEAR(lower(0, 0), 2.0, 1e-14);
+    EXPECT_NEAR(lower(1, 1), 3.0, 1e-14);
+    EXPECT_NEAR(lower(2, 2), 4.0, 1e-14);
+
+    EXPECT_TRUE(
+        (lower * lower.transpose()).isApprox(matrix, 1e-12)
+    );
+}
+
+TEST(CholeskyTests, HandlesOneByOneMatrix) {
+    Matrix matrix(1, 1);
+    matrix(0, 0) = 25.0;
+
+    const Matrix lower = cholesky(matrix);
+
+    ASSERT_EQ(lower.rows(), 1);
+    ASSERT_EQ(lower.cols(), 1);
+
+    EXPECT_DOUBLE_EQ(lower(0, 0), 5.0);
+}
+
+TEST(CholeskyTests, RejectsNonSquareMatrix) {
+    Matrix matrix(2, 3);
+    matrix.setOnes();
+
+    EXPECT_THROW(
+        static_cast<void>(cholesky(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(CholeskyTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(cholesky(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(CholeskyTests, RejectsNonSymmetricMatrix) {
+    Matrix matrix(2, 2);
+
+    matrix << 4.0, 1.0,
+              2.0, 5.0;
+
+    EXPECT_THROW(
+        static_cast<void>(cholesky(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(CholeskyTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+
+    matrix << 4.0, 1.0,
+              1.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(cholesky(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(CholeskyTests, RejectsNaNEntries) {
+    Matrix matrix(2, 2);
+
+    matrix << 4.0, 1.0,
+              1.0, std::numeric_limits<double>::quiet_NaN();
+
+    EXPECT_THROW(
+        static_cast<void>(cholesky(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(CholeskyTests, RejectsIndefiniteMatrix) {
+    Matrix matrix(2, 2);
+
+    matrix << 1.0, 0.0,
+              0.0, -1.0;
+
+    EXPECT_THROW(
+        static_cast<void>(cholesky(matrix)),
+        nexusq::core::NumericalError
+    );
+}
+
+TEST(CholeskyTests, RejectsSingularMatrix) {
+    Matrix matrix(2, 2);
+
+    matrix << 1.0, 0.0,
+              0.0, 0.0;
+
+    EXPECT_THROW(
+        static_cast<void>(cholesky(matrix)),
+        nexusq::core::NumericalError
+    );
+}
 
 TEST(CholeskyTests, ValidDecomposition) {
     Matrix A(2, 2);
@@ -1909,5 +2057,1428 @@ TEST(SobolSequenceTests, RejectsInvalidDimensions) {
     EXPECT_THROW(
         SobolSequence sequence(11),
         std::invalid_argument
+    );
+}
+
+TEST(LUDecompositionTests, ReconstructsMatrix) {
+    Matrix matrix(3, 3);
+
+    matrix << 2.0, 1.0, 1.0,
+              4.0, 3.0, 3.0,
+              8.0, 7.0, 9.0;
+
+    const auto decomposition = lu(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.permutation * matrix).isApprox(
+            decomposition.lower * decomposition.upper,
+            1e-12
+        )
+    );
+}
+
+TEST(LUDecompositionTests, ReturnsLowerTriangularMatrix) {
+    Matrix matrix(3, 3);
+
+    matrix << 2.0, 1.0, 1.0,
+              4.0, 3.0, 3.0,
+              8.0, 7.0, 9.0;
+
+    const auto decomposition = lu(matrix);
+    const Matrix& lower = decomposition.lower;
+
+    EXPECT_NEAR(lower(0, 1), 0.0, 1e-14);
+    EXPECT_NEAR(lower(0, 2), 0.0, 1e-14);
+    EXPECT_NEAR(lower(1, 2), 0.0, 1e-14);
+
+    EXPECT_DOUBLE_EQ(lower(0, 0), 1.0);
+    EXPECT_DOUBLE_EQ(lower(1, 1), 1.0);
+    EXPECT_DOUBLE_EQ(lower(2, 2), 1.0);
+}
+
+TEST(LUDecompositionTests, ReturnsUpperTriangularMatrix) {
+    Matrix matrix(3, 3);
+
+    matrix << 2.0, 1.0, 1.0,
+              4.0, 3.0, 3.0,
+              8.0, 7.0, 9.0;
+
+    const auto decomposition = lu(matrix);
+    const Matrix& upper = decomposition.upper;
+
+    EXPECT_NEAR(upper(1, 0), 0.0, 1e-14);
+    EXPECT_NEAR(upper(2, 0), 0.0, 1e-14);
+    EXPECT_NEAR(upper(2, 1), 0.0, 1e-14);
+}
+
+TEST(LUDecompositionTests, PerformsPartialPivoting) {
+    Matrix matrix(2, 2);
+
+    matrix << 1.0, 2.0,
+              3.0, 4.0;
+
+    const auto decomposition = lu(matrix);
+
+    EXPECT_TRUE(
+        decomposition.permutation.isApprox(
+            (Matrix(2, 2) << 0.0, 1.0,
+                              1.0, 0.0).finished()
+        )
+    );
+
+    EXPECT_TRUE(
+        (decomposition.permutation * matrix).isApprox(
+            decomposition.lower * decomposition.upper,
+            1e-12
+        )
+    );
+}
+
+TEST(LUDecompositionTests, HandlesDiagonalMatrix) {
+    Matrix matrix = Matrix::Zero(3, 3);
+
+    matrix.diagonal() << 2.0, 3.0, 4.0;
+
+    const auto decomposition = lu(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.permutation * matrix).isApprox(
+            decomposition.lower * decomposition.upper,
+            1e-12
+        )
+    );
+
+    EXPECT_TRUE(decomposition.lower.isApprox(Matrix::Identity(3, 3)));
+    EXPECT_TRUE(decomposition.upper.isApprox(matrix));
+}
+
+TEST(LUDecompositionTests, HandlesOneByOneMatrix) {
+    Matrix matrix(1, 1);
+    matrix(0, 0) = 5.0;
+
+    const auto decomposition = lu(matrix);
+
+    ASSERT_EQ(decomposition.lower.rows(), 1);
+    ASSERT_EQ(decomposition.upper.rows(), 1);
+
+    EXPECT_DOUBLE_EQ(decomposition.lower(0, 0), 1.0);
+    EXPECT_DOUBLE_EQ(decomposition.upper(0, 0), 5.0);
+}
+
+TEST(LUDecompositionTests, RejectsNonSquareMatrix) {
+    Matrix matrix(2, 3);
+    matrix.setOnes();
+
+    EXPECT_THROW(
+        static_cast<void>(lu(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LUDecompositionTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(lu(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LUDecompositionTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(lu(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LUDecompositionTests, RejectsNaNEntries) {
+    Matrix matrix(2, 2);
+
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::quiet_NaN();
+
+    EXPECT_THROW(
+        static_cast<void>(lu(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(QRDecompositionTests, ReconstructsSquareMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 12.0, -51.0, 4.0,
+              6.0, 167.0, -68.0,
+              -4.0, 24.0, -41.0;
+
+    const auto decomposition = qr(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.orthogonal * decomposition.upper).isApprox(
+            matrix * decomposition.permutation, 1e-12
+        )
+    );
+}
+
+TEST(QRDecompositionTests, ProducesOrthogonalMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 2.0, 1.0, 3.0,
+              4.0, 5.0, 6.0,
+              7.0, 8.0, 10.0;
+
+    const auto decomposition = qr(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.orthogonal.transpose() *
+         decomposition.orthogonal).isApprox(
+            Matrix::Identity(3, 3), 1e-12
+        )
+    );
+}
+
+TEST(QRDecompositionTests, ProducesUpperTriangularMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 2.0, 1.0, 3.0,
+              4.0, 5.0, 6.0,
+              7.0, 8.0, 10.0;
+
+    const auto decomposition = qr(matrix);
+    const Matrix& upper = decomposition.upper;
+
+    EXPECT_NEAR(upper(1, 0), 0.0, 1e-14);
+    EXPECT_NEAR(upper(2, 0), 0.0, 1e-14);
+    EXPECT_NEAR(upper(2, 1), 0.0, 1e-14);
+}
+
+TEST(QRDecompositionTests, ReconstructsRectangularMatrix) {
+    Matrix matrix(4, 3);
+    matrix << 1.0, 2.0, 3.0,
+              4.0, 5.0, 6.0,
+              7.0, 8.0, 10.0,
+              2.0, 3.0, 5.0;
+
+    const auto decomposition = qr(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.orthogonal * decomposition.upper).isApprox(
+            matrix * decomposition.permutation, 1e-12
+        )
+    );
+}
+
+TEST(QRDecompositionTests, ReconstructsWideMatrix) {
+    Matrix matrix(2, 3);
+    matrix << 1.0, 2.0, 3.0,
+              4.0, 5.0, 6.0;
+
+    const auto decomposition = qr(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.orthogonal * decomposition.upper).isApprox(
+            matrix * decomposition.permutation, 1e-12
+        )
+    );
+}
+
+TEST(QRDecompositionTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(qr(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(QRDecompositionTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(qr(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(QRDecompositionTests, RejectsNaNEntries) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::quiet_NaN();
+
+    EXPECT_THROW(
+        static_cast<void>(qr(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LDLTDecompositionTests, ReconstructsPositiveDefiniteMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 4.0, 2.0, 2.0,
+              2.0, 5.0, 1.0,
+              2.0, 1.0, 3.0;
+
+    const auto decomposition = ldlt(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.permutation * matrix *
+         decomposition.permutation.transpose()).isApprox(
+            decomposition.lower * decomposition.diagonal *
+            decomposition.lower.transpose(), 1e-12
+        )
+    );
+}
+
+TEST(LDLTDecompositionTests, ReconstructsPositiveSemidefiniteMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 1.0, 1.0, 0.0,
+              1.0, 1.0, 0.0,
+              0.0, 0.0, 0.0;
+
+    const auto decomposition = ldlt(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.permutation * matrix *
+         decomposition.permutation.transpose()).isApprox(
+            decomposition.lower * decomposition.diagonal *
+            decomposition.lower.transpose(), 1e-12
+        )
+    );
+}
+
+TEST(LDLTDecompositionTests, ReturnsUnitLowerTriangularMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 4.0, 2.0, 2.0,
+              2.0, 5.0, 1.0,
+              2.0, 1.0, 3.0;
+
+    const auto decomposition = ldlt(matrix);
+    const Matrix& lower = decomposition.lower;
+
+    EXPECT_DOUBLE_EQ(lower(0, 0), 1.0);
+    EXPECT_DOUBLE_EQ(lower(1, 1), 1.0);
+    EXPECT_DOUBLE_EQ(lower(2, 2), 1.0);
+
+    EXPECT_NEAR(lower(0, 1), 0.0, 1e-14);
+    EXPECT_NEAR(lower(0, 2), 0.0, 1e-14);
+    EXPECT_NEAR(lower(1, 2), 0.0, 1e-14);
+}
+
+TEST(LDLTDecompositionTests, ReturnsDiagonalMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 4.0, 2.0, 2.0,
+              2.0, 5.0, 1.0,
+              2.0, 1.0, 3.0;
+
+    const auto decomposition = ldlt(matrix);
+    const Matrix& diagonal = decomposition.diagonal;
+
+    EXPECT_NEAR(diagonal(0, 1), 0.0, 1e-14);
+    EXPECT_NEAR(diagonal(0, 2), 0.0, 1e-14);
+    EXPECT_NEAR(diagonal(1, 0), 0.0, 1e-14);
+    EXPECT_NEAR(diagonal(1, 2), 0.0, 1e-14);
+    EXPECT_NEAR(diagonal(2, 0), 0.0, 1e-14);
+    EXPECT_NEAR(diagonal(2, 1), 0.0, 1e-14);
+}
+
+TEST(LDLTDecompositionTests, HandlesDiagonalMatrix) {
+    Matrix matrix = Matrix::Zero(3, 3);
+    matrix.diagonal() << 2.0, 3.0, 4.0;
+
+    const auto decomposition = ldlt(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.permutation * matrix *
+         decomposition.permutation.transpose()).isApprox(
+            decomposition.lower * decomposition.diagonal *
+            decomposition.lower.transpose(), 1e-12
+        )
+    );
+}
+
+TEST(LDLTDecompositionTests, HandlesOneByOneMatrix) {
+    Matrix matrix(1, 1);
+    matrix(0, 0) = 5.0;
+
+    const auto decomposition = ldlt(matrix);
+
+    EXPECT_DOUBLE_EQ(decomposition.lower(0, 0), 1.0);
+    EXPECT_DOUBLE_EQ(decomposition.diagonal(0, 0), 5.0);
+}
+
+TEST(LDLTDecompositionTests, RejectsNonSquareMatrix) {
+    Matrix matrix(2, 3);
+    matrix.setOnes();
+
+    EXPECT_THROW(
+        static_cast<void>(ldlt(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LDLTDecompositionTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(ldlt(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LDLTDecompositionTests, RejectsNonSymmetricMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, 4.0;
+
+    EXPECT_THROW(
+        static_cast<void>(ldlt(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LDLTDecompositionTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              2.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(ldlt(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LDLTDecompositionTests, RejectsNaNEntries) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              2.0, std::numeric_limits<double>::quiet_NaN();
+
+    EXPECT_THROW(
+        static_cast<void>(ldlt(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(EigenDecompositionTests, ReconstructsSymmetricMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 4.0, 1.0, 2.0,
+              1.0, 3.0, 0.0,
+              2.0, 0.0, 5.0;
+
+    const auto decomposition = eigen_decomposition(matrix);
+
+    const Matrix diagonal =
+        decomposition.eigenvalues.asDiagonal();
+
+    EXPECT_TRUE(
+        (decomposition.eigenvectors * diagonal *
+         decomposition.eigenvectors.transpose()).isApprox(
+            matrix, 1e-12
+        )
+    );
+}
+
+TEST(EigenDecompositionTests, ProducesOrthogonalEigenvectors) {
+    Matrix matrix(3, 3);
+    matrix << 4.0, 1.0, 2.0,
+              1.0, 3.0, 0.0,
+              2.0, 0.0, 5.0;
+
+    const auto decomposition = eigen_decomposition(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.eigenvectors.transpose() *
+         decomposition.eigenvectors).isApprox(
+            Matrix::Identity(3, 3), 1e-12
+        )
+    );
+}
+
+TEST(EigenDecompositionTests, ProducesAscendingEigenvalues) {
+    Matrix matrix = Matrix::Zero(3, 3);
+    matrix.diagonal() << 5.0, 1.0, 3.0;
+
+    const auto decomposition = eigen_decomposition(matrix);
+
+    EXPECT_LE(
+        decomposition.eigenvalues(0),
+        decomposition.eigenvalues(1)
+    );
+
+    EXPECT_LE(
+        decomposition.eigenvalues(1),
+        decomposition.eigenvalues(2)
+    );
+}
+
+TEST(EigenDecompositionTests, HandlesDiagonalMatrix) {
+    Matrix matrix = Matrix::Zero(3, 3);
+    matrix.diagonal() << 2.0, 5.0, 8.0;
+
+    const auto decomposition = eigen_decomposition(matrix);
+
+    EXPECT_TRUE(
+        decomposition.eigenvalues.isApprox(
+            (Vector(3) << 2.0, 5.0, 8.0).finished(), 1e-12
+        )
+    );
+}
+
+TEST(EigenDecompositionTests, HandlesRepeatedEigenvalues) {
+    Matrix matrix = Matrix::Identity(3, 3) * 4.0;
+
+    const auto decomposition = eigen_decomposition(matrix);
+
+    EXPECT_TRUE(
+        decomposition.eigenvalues.isApprox(
+            Vector::Constant(3, 4.0), 1e-12
+        )
+    );
+}
+
+TEST(EigenDecompositionTests, HandlesOneByOneMatrix) {
+    Matrix matrix(1, 1);
+    matrix(0, 0) = 7.0;
+
+    const auto decomposition = eigen_decomposition(matrix);
+
+    ASSERT_EQ(decomposition.eigenvalues.size(), 1);
+    EXPECT_DOUBLE_EQ(decomposition.eigenvalues(0), 7.0);
+    EXPECT_DOUBLE_EQ(decomposition.eigenvectors(0, 0), 1.0);
+}
+
+TEST(EigenDecompositionTests, RejectsNonSquareMatrix) {
+    Matrix matrix(2, 3);
+    matrix.setOnes();
+
+    EXPECT_THROW(
+        static_cast<void>(eigen_decomposition(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(EigenDecompositionTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(eigen_decomposition(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(EigenDecompositionTests, RejectsNonSymmetricMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, 4.0;
+
+    EXPECT_THROW(
+        static_cast<void>(eigen_decomposition(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(EigenDecompositionTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              2.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(eigen_decomposition(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(EigenDecompositionTests, RejectsNaNEntries) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              2.0, std::numeric_limits<double>::quiet_NaN();
+
+    EXPECT_THROW(
+        static_cast<void>(eigen_decomposition(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(SVDTests, ReconstructsSquareMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 1.0, 2.0, 3.0,
+              4.0, 5.0, 6.0,
+              7.0, 8.0, 10.0;
+
+    const auto decomposition = svd(matrix);
+
+    const Matrix diagonal =
+        decomposition.singular_values.asDiagonal();
+
+    EXPECT_TRUE(
+        (decomposition.left * diagonal *
+         decomposition.right.transpose()).isApprox(
+            matrix, 1e-12
+        )
+    );
+}
+
+TEST(SVDTests, ReconstructsTallMatrix) {
+    Matrix matrix(4, 2);
+    matrix << 1.0, 2.0,
+              3.0, 4.0,
+              5.0, 6.0,
+              7.0, 8.0;
+
+    const auto decomposition = svd(matrix);
+
+    const Matrix diagonal =
+        decomposition.singular_values.asDiagonal();
+
+    EXPECT_TRUE(
+        (decomposition.left.leftCols(2) * diagonal *
+         decomposition.right.leftCols(2).transpose()).isApprox(
+            matrix, 1e-12
+        )
+    );
+}
+
+TEST(SVDTests, ReconstructsWideMatrix) {
+    Matrix matrix(2, 4);
+    matrix << 1.0, 2.0, 3.0, 4.0,
+              5.0, 6.0, 7.0, 8.0;
+
+    const auto decomposition = svd(matrix);
+
+    const Matrix diagonal =
+        decomposition.singular_values.asDiagonal();
+
+    EXPECT_TRUE(
+        (decomposition.left.leftCols(2) * diagonal *
+         decomposition.right.leftCols(2).transpose()).isApprox(
+            matrix, 1e-12
+        )
+    );
+}
+
+TEST(SVDTests, ProducesOrthogonalLeftVectors) {
+    Matrix matrix(3, 2);
+    matrix << 1.0, 2.0,
+              3.0, 4.0,
+              5.0, 6.0;
+
+    const auto decomposition = svd(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.left.transpose() *
+         decomposition.left).isApprox(
+            Matrix::Identity(3, 3), 1e-12
+        )
+    );
+}
+
+TEST(SVDTests, ProducesOrthogonalRightVectors) {
+    Matrix matrix(3, 2);
+    matrix << 1.0, 2.0,
+              3.0, 4.0,
+              5.0, 6.0;
+
+    const auto decomposition = svd(matrix);
+
+    EXPECT_TRUE(
+        (decomposition.right.transpose() *
+         decomposition.right).isApprox(
+            Matrix::Identity(2, 2), 1e-12
+        )
+    );
+}
+
+TEST(SVDTests, ProducesDescendingSingularValues) {
+    Matrix matrix = Matrix::Zero(3, 3);
+    matrix.diagonal() << 2.0, 5.0, 3.0;
+
+    const auto decomposition = svd(matrix);
+
+    EXPECT_GE(
+        decomposition.singular_values(0),
+        decomposition.singular_values(1)
+    );
+
+    EXPECT_GE(
+        decomposition.singular_values(1),
+        decomposition.singular_values(2)
+    );
+}
+
+TEST(SVDTests, HandlesRankDeficientMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 1.0, 2.0, 3.0,
+              2.0, 4.0, 6.0,
+              3.0, 6.0, 9.0;
+
+    const auto decomposition = svd(matrix);
+
+    const Matrix diagonal =
+        decomposition.singular_values.asDiagonal();
+
+    EXPECT_TRUE(
+        (decomposition.left * diagonal *
+         decomposition.right.transpose()).isApprox(
+            matrix, 1e-12
+        )
+    );
+
+    EXPECT_NEAR(decomposition.singular_values(2), 0.0, 1e-12);
+}
+
+TEST(SVDTests, HandlesOneByOneMatrix) {
+    Matrix matrix(1, 1);
+    matrix(0, 0) = 5.0;
+
+    const auto decomposition = svd(matrix);
+
+    ASSERT_EQ(decomposition.singular_values.size(), 1);
+    EXPECT_DOUBLE_EQ(decomposition.singular_values(0), 5.0);
+}
+
+TEST(SVDTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(svd(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(SVDTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(svd(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(SVDTests, RejectsNaNEntries) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::quiet_NaN();
+
+    EXPECT_THROW(
+        static_cast<void>(svd(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(MatrixInverseTests, InvertsSquareMatrix) {
+    Matrix matrix(3, 3);
+    matrix << 4.0, 2.0, 1.0,
+              0.0, 3.0, 2.0,
+              1.0, 0.0, 2.0;
+
+    const Matrix result = inverse(matrix);
+
+    EXPECT_TRUE(
+        (matrix * result).isApprox(Matrix::Identity(3, 3), 1e-12)
+    );
+}
+
+TEST(MatrixInverseTests, ProducesCorrectInverseFromBothSides) {
+    Matrix matrix(3, 3);
+    matrix << 2.0, 1.0, 0.0,
+              1.0, 3.0, 1.0,
+              0.0, 1.0, 2.0;
+
+    const Matrix result = inverse(matrix);
+
+    EXPECT_TRUE(
+        (result * matrix).isApprox(Matrix::Identity(3, 3), 1e-12)
+    );
+}
+
+TEST(MatrixInverseTests, HandlesDiagonalMatrix) {
+    Matrix matrix = Matrix::Zero(3, 3);
+    matrix.diagonal() << 2.0, 4.0, 5.0;
+
+    const Matrix result = inverse(matrix);
+
+    Matrix expected = Matrix::Zero(3, 3);
+    expected.diagonal() << 0.5, 0.25, 0.2;
+
+    EXPECT_TRUE(result.isApprox(expected, 1e-12));
+}
+
+TEST(MatrixInverseTests, HandlesOneByOneMatrix) {
+    Matrix matrix(1, 1);
+    matrix(0, 0) = 4.0;
+
+    EXPECT_DOUBLE_EQ(inverse(matrix)(0, 0), 0.25);
+}
+
+TEST(MatrixInverseTests, RejectsNonSquareMatrix) {
+    Matrix matrix(2, 3);
+    matrix.setOnes();
+
+    EXPECT_THROW(
+        static_cast<void>(inverse(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(MatrixInverseTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(inverse(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(MatrixInverseTests, RejectsSingularMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              2.0, 4.0;
+
+    EXPECT_THROW(
+        static_cast<void>(inverse(matrix)),
+        nexusq::core::NumericalError
+    );
+}
+
+TEST(MatrixInverseTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(inverse(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(DeterminantTests, ComputesTwoByTwoDeterminant) {
+    Matrix matrix(2, 2);
+    matrix << 4.0, 7.0,
+              2.0, 6.0;
+
+    EXPECT_NEAR(determinant(matrix), 10.0, 1e-12);
+}
+
+TEST(DeterminantTests, ComputesThreeByThreeDeterminant) {
+    Matrix matrix(3, 3);
+    matrix << 6.0, 1.0, 1.0,
+              4.0, -2.0, 5.0,
+              2.0, 8.0, 7.0;
+
+    EXPECT_NEAR(determinant(matrix), -306.0, 1e-12);
+}
+
+TEST(DeterminantTests, HandlesIdentityMatrix) {
+    const Matrix matrix = Matrix::Identity(4, 4);
+
+    EXPECT_DOUBLE_EQ(determinant(matrix), 1.0);
+}
+
+TEST(DeterminantTests, HandlesDiagonalMatrix) {
+    Matrix matrix = Matrix::Zero(3, 3);
+    matrix.diagonal() << 2.0, 3.0, 4.0;
+
+    EXPECT_DOUBLE_EQ(determinant(matrix), 24.0);
+}
+
+TEST(DeterminantTests, ReturnsZeroForSingularMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              2.0, 4.0;
+
+    EXPECT_NEAR(determinant(matrix), 0.0, 1e-12);
+}
+
+TEST(DeterminantTests, HandlesOneByOneMatrix) {
+    Matrix matrix(1, 1);
+    matrix(0, 0) = 7.0;
+
+    EXPECT_DOUBLE_EQ(determinant(matrix), 7.0);
+}
+
+TEST(DeterminantTests, RejectsNonSquareMatrix) {
+    Matrix matrix(2, 3);
+    matrix.setOnes();
+
+    EXPECT_THROW(
+        static_cast<void>(determinant(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(DeterminantTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(determinant(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(DeterminantTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(determinant(matrix)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(MatrixNormTests, ComputesFrobeniusNorm) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, 4.0;
+
+    EXPECT_NEAR(
+        matrix_norm(matrix, MatrixNorm::Frobenius),
+        std::sqrt(30.0),
+        1e-12
+    );
+}
+
+TEST(MatrixNormTests, ComputesOneNorm) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, -2.0,
+              3.0, 4.0;
+
+    EXPECT_DOUBLE_EQ(
+        matrix_norm(matrix, MatrixNorm::One),
+        6.0
+    );
+}
+
+TEST(MatrixNormTests, ComputesInfinityNorm) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, -2.0,
+              3.0, 4.0;
+
+    EXPECT_DOUBLE_EQ(
+        matrix_norm(matrix, MatrixNorm::Infinity),
+        7.0
+    );
+}
+
+TEST(MatrixNormTests, ComputesSpectralNorm) {
+    Matrix matrix(2, 2);
+    matrix << 3.0, 0.0,
+              0.0, 4.0;
+
+    EXPECT_NEAR(
+        matrix_norm(matrix, MatrixNorm::Spectral),
+        4.0,
+        1e-12
+    );
+}
+
+TEST(MatrixNormTests, HandlesRectangularMatrix) {
+    Matrix matrix(2, 3);
+    matrix << 1.0, 2.0, 2.0,
+              0.0, 0.0, 0.0;
+
+    EXPECT_NEAR(
+        matrix_norm(matrix, MatrixNorm::Frobenius),
+        3.0,
+        1e-12
+    );
+}
+
+TEST(MatrixNormTests, HandlesZeroMatrix) {
+    const Matrix matrix = Matrix::Zero(3, 3);
+
+    EXPECT_DOUBLE_EQ(
+        matrix_norm(matrix, MatrixNorm::Spectral),
+        0.0
+    );
+}
+
+TEST(MatrixNormTests, RejectsEmptyMatrix) {
+    const Matrix matrix(0, 0);
+
+    EXPECT_THROW(
+        static_cast<void>(
+            matrix_norm(matrix, MatrixNorm::Frobenius)
+        ),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(MatrixNormTests, RejectsNonFiniteMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              3.0, std::numeric_limits<double>::infinity();
+
+    EXPECT_THROW(
+        static_cast<void>(
+            matrix_norm(matrix, MatrixNorm::Frobenius)
+        ),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LinearSolverTests, SolvesTwoByTwoSystem) {
+    Matrix matrix(2, 2);
+    matrix << 2.0, 1.0,
+              1.0, 3.0;
+
+    Vector rhs(2);
+    rhs << 5.0, 7.0;
+
+    const Vector solution = solve_linear_system(matrix, rhs);
+
+    Vector expected(2);
+    expected << 1.6, 1.8;
+
+    EXPECT_TRUE(solution.isApprox(expected, 1e-12));
+}
+
+TEST(LinearSolverTests, SolvesThreeByThreeSystem) {
+    Matrix matrix(3, 3);
+    matrix << 3.0, 2.0, -1.0,
+              2.0, -2.0, 4.0,
+              -1.0, 0.5, -1.0;
+
+    Vector rhs(3);
+    rhs << 1.0, -2.0, 0.0;
+
+    const Vector solution = solve_linear_system(matrix, rhs);
+
+    Vector expected(3);
+    expected << 1.0, -2.0, -2.0;
+
+    EXPECT_TRUE(solution.isApprox(expected, 1e-12));
+}
+
+TEST(LinearSolverTests, ReconstructsRightHandSide) {
+    Matrix matrix(3, 3);
+    matrix << 4.0, 1.0, 2.0,
+              1.0, 3.0, 0.0,
+              2.0, 0.0, 5.0;
+
+    Vector rhs(3);
+    rhs << 7.0, 4.0, 9.0;
+
+    const Vector solution = solve_linear_system(matrix, rhs);
+
+    EXPECT_TRUE((matrix * solution).isApprox(rhs, 1e-12));
+}
+
+TEST(LinearSolverTests, HandlesDiagonalMatrix) {
+    Matrix matrix = Matrix::Zero(3, 3);
+    matrix.diagonal() << 2.0, 4.0, 5.0;
+
+    Vector rhs(3);
+    rhs << 4.0, 8.0, 15.0;
+
+    Vector expected(3);
+    expected << 2.0, 2.0, 3.0;
+
+    EXPECT_TRUE(
+        solve_linear_system(matrix, rhs).isApprox(expected, 1e-12)
+    );
+}
+
+TEST(LinearSolverTests, HandlesOneByOneSystem) {
+    Matrix matrix(1, 1);
+    matrix(0, 0) = 4.0;
+
+    Vector rhs(1);
+    rhs(0) = 12.0;
+
+    EXPECT_DOUBLE_EQ(solve_linear_system(matrix, rhs)(0), 3.0);
+}
+
+TEST(LinearSolverTests, RejectsNonSquareMatrix) {
+    Matrix matrix(2, 3);
+    matrix.setOnes();
+
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_linear_system(matrix, rhs)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LinearSolverTests, RejectsSingularMatrix) {
+    Matrix matrix(2, 2);
+    matrix << 1.0, 2.0,
+              2.0, 4.0;
+
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_linear_system(matrix, rhs)),
+        nexusq::core::NumericalError
+    );
+}
+
+TEST(LinearSolverTests, RejectsDimensionMismatch) {
+    Matrix matrix = Matrix::Identity(3, 3);
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_linear_system(matrix, rhs)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LeastSquaresTests, SolvesOverdeterminedSystem) {
+    Matrix matrix(3, 2);
+    matrix << 1.0, 1.0,
+              1.0, 2.0,
+              1.0, 3.0;
+
+    Vector rhs(3);
+    rhs << 1.0, 2.0, 2.0;
+
+    Vector expected(2);
+    expected << 2.0 / 3.0, 0.5;
+
+    EXPECT_TRUE(
+        solve_least_squares(matrix, rhs).isApprox(expected, 1e-12)
+    );
+}
+
+TEST(LeastSquaresTests, SolvesExactlyDeterminedSystem) {
+    Matrix matrix(2, 2);
+    matrix << 2.0, 1.0,
+              1.0, 3.0;
+
+    Vector rhs(2);
+    rhs << 5.0, 7.0;
+
+    Vector expected(2);
+    expected << 1.6, 1.8;
+
+    EXPECT_TRUE(
+        solve_least_squares(matrix, rhs).isApprox(expected, 1e-12)
+    );
+}
+
+TEST(LeastSquaresTests, MinimizesResidualNorm) {
+    Matrix matrix(4, 2);
+    matrix << 1.0, 0.0,
+              1.0, 1.0,
+              1.0, 2.0,
+              1.0, 3.0;
+
+    Vector rhs(4);
+    rhs << 1.0, 2.0, 2.0, 4.0;
+
+    const Vector solution = solve_least_squares(matrix, rhs);
+    const Vector residual = matrix * solution - rhs;
+
+    EXPECT_NEAR(
+        (matrix.transpose() * residual).norm(),
+        0.0,
+        1e-12
+    );
+}
+
+TEST(LeastSquaresTests, HandlesSingleColumnMatrix) {
+    Matrix matrix(3, 1);
+    matrix << 1.0, 2.0, 3.0;
+
+    Vector rhs(3);
+    rhs << 2.0, 4.0, 6.0;
+
+    EXPECT_NEAR(
+        solve_least_squares(matrix, rhs)(0),
+        2.0,
+        1e-12
+    );
+}
+
+TEST(LeastSquaresTests, RejectsUnderdeterminedSystem) {
+    Matrix matrix(2, 3);
+    matrix.setOnes();
+
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_least_squares(matrix, rhs)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LeastSquaresTests, RejectsRankDeficientMatrix) {
+    Matrix matrix(3, 2);
+    matrix << 1.0, 2.0,
+              2.0, 4.0,
+              3.0, 6.0;
+
+    Vector rhs = Vector::Ones(3);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_least_squares(matrix, rhs)),
+        nexusq::core::NumericalError
+    );
+}
+
+TEST(LeastSquaresTests, RejectsDimensionMismatch) {
+    Matrix matrix = Matrix::Identity(3, 2);
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_least_squares(matrix, rhs)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(LeastSquaresTests, RejectsNonFiniteInputs) {
+    Matrix matrix = Matrix::Identity(2, 2);
+    matrix(0, 0) = std::numeric_limits<double>::infinity();
+
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_least_squares(matrix, rhs)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+
+TEST(TridiagonalSolverTests, SolvesThreeByThreeSystem) {
+    Vector lower = Vector::Constant(2, -1.0);
+    Vector diagonal = Vector::Constant(3, 2.0);
+    Vector upper = Vector::Constant(2, -1.0);
+    Vector rhs(3);
+    rhs << 1.0, 0.0, 1.0;
+
+    EXPECT_TRUE(
+        solve_tridiagonal(lower, diagonal, upper, rhs)
+            .isApprox(Vector::Ones(3), 1e-12)
+    );
+}
+
+TEST(TridiagonalSolverTests, SolvesSingleEquation) {
+    Vector lower(0);
+    Vector diagonal(1);
+    Vector upper(0);
+    Vector rhs(1);
+
+    diagonal(0) = 4.0;
+    rhs(0) = 12.0;
+
+    EXPECT_DOUBLE_EQ(
+        solve_tridiagonal(lower, diagonal, upper, rhs)(0),
+        3.0
+    );
+}
+
+TEST(TridiagonalSolverTests, ReconstructsRightHandSide) {
+    Vector lower(2);
+    lower << 1.0, 2.0;
+
+    Vector diagonal(3);
+    diagonal << 4.0, 5.0, 6.0;
+
+    Vector upper(2);
+    upper << 2.0, 1.0;
+
+    Vector rhs(3);
+    rhs << 8.0, 17.0, 20.0;
+
+    const Vector solution =
+        solve_tridiagonal(lower, diagonal, upper, rhs);
+
+    Vector reconstructed(3);
+    reconstructed(0) =
+        diagonal(0) * solution(0) + upper(0) * solution(1);
+    reconstructed(1) =
+        lower(0) * solution(0) + diagonal(1) * solution(1)
+        + upper(1) * solution(2);
+    reconstructed(2) =
+        lower(1) * solution(1) + diagonal(2) * solution(2);
+
+    EXPECT_TRUE(reconstructed.isApprox(rhs, 1e-12));
+}
+
+TEST(TridiagonalSolverTests, HandlesDiagonalSystem) {
+    Vector lower = Vector::Zero(2);
+    Vector diagonal(3);
+    diagonal << 2.0, 4.0, 5.0;
+    Vector upper = Vector::Zero(2);
+    Vector rhs(3);
+    rhs << 4.0, 8.0, 15.0;
+
+    Vector expected(3);
+    expected << 2.0, 2.0, 3.0;
+
+    EXPECT_TRUE(
+        solve_tridiagonal(lower, diagonal, upper, rhs)
+            .isApprox(expected, 1e-12)
+    );
+}
+
+TEST(TridiagonalSolverTests, RejectsInvalidDimensions) {
+    Vector lower = Vector::Ones(2);
+    Vector diagonal = Vector::Ones(3);
+    Vector upper = Vector::Ones(1);
+    Vector rhs = Vector::Ones(3);
+
+    EXPECT_THROW(
+        static_cast<void>(
+            solve_tridiagonal(lower, diagonal, upper, rhs)
+        ),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(TridiagonalSolverTests, RejectsZeroPivot) {
+    Vector lower = Vector::Ones(1);
+    Vector diagonal(2);
+    diagonal << 0.0, 2.0;
+    Vector upper = Vector::Ones(1);
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(
+            solve_tridiagonal(lower, diagonal, upper, rhs)
+        ),
+        nexusq::core::NumericalError
+    );
+}
+
+TEST(TridiagonalSolverTests, RejectsNonFiniteInputs) {
+    Vector lower = Vector::Ones(1);
+    Vector diagonal(2);
+    diagonal << 2.0, std::numeric_limits<double>::infinity();
+    Vector upper = Vector::Ones(1);
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(
+            solve_tridiagonal(lower, diagonal, upper, rhs)
+        ),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(SparseSolverTests, SolvesSparseSystem) {
+    SparseMatrix matrix(2, 2);
+
+    matrix.insert(0, 0) = 4.0;
+    matrix.insert(0, 1) = 1.0;
+    matrix.insert(1, 0) = 1.0;
+    matrix.insert(1, 1) = 3.0;
+
+    Vector rhs(2);
+    rhs << 1.0, 2.0;
+
+    Vector expected(2);
+    expected << 1.0 / 11.0, 7.0 / 11.0;
+
+    EXPECT_TRUE(
+        solve_sparse_system(matrix, rhs).isApprox(expected, 1e-12)
+    );
+}
+
+TEST(SparseSolverTests, ReconstructsRightHandSide) {
+    SparseMatrix matrix(3, 3);
+
+    matrix.insert(0, 0) = 4.0;
+    matrix.insert(0, 1) = 1.0;
+    matrix.insert(1, 0) = 1.0;
+    matrix.insert(1, 1) = 4.0;
+    matrix.insert(1, 2) = 1.0;
+    matrix.insert(2, 1) = 1.0;
+    matrix.insert(2, 2) = 4.0;
+
+    Vector rhs(3);
+    rhs << 6.0, 12.0, 14.0;
+
+    const Vector solution = solve_sparse_system(matrix, rhs);
+
+    EXPECT_TRUE((matrix * solution).isApprox(rhs, 1e-12));
+}
+
+TEST(SparseSolverTests, HandlesDiagonalMatrix) {
+    SparseMatrix matrix(3, 3);
+
+    matrix.insert(0, 0) = 2.0;
+    matrix.insert(1, 1) = 4.0;
+    matrix.insert(2, 2) = 5.0;
+
+    Vector rhs(3);
+    rhs << 4.0, 8.0, 15.0;
+
+    Vector expected(3);
+    expected << 2.0, 2.0, 3.0;
+
+    EXPECT_TRUE(
+        solve_sparse_system(matrix, rhs).isApprox(expected, 1e-12)
+    );
+}
+
+TEST(SparseSolverTests, HandlesOneByOneMatrix) {
+    SparseMatrix matrix(1, 1);
+    matrix.insert(0, 0) = 4.0;
+
+    Vector rhs(1);
+    rhs(0) = 12.0;
+
+    EXPECT_DOUBLE_EQ(solve_sparse_system(matrix, rhs)(0), 3.0);
+}
+
+TEST(SparseSolverTests, RejectsNonSquareMatrix) {
+    SparseMatrix matrix(2, 3);
+    matrix.insert(0, 0) = 1.0;
+    matrix.insert(1, 1) = 1.0;
+
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_sparse_system(matrix, rhs)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(SparseSolverTests, RejectsSingularMatrix) {
+    SparseMatrix matrix(2, 2);
+
+    matrix.insert(0, 0) = 1.0;
+    matrix.insert(0, 1) = 2.0;
+    matrix.insert(1, 0) = 2.0;
+    matrix.insert(1, 1) = 4.0;
+
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_sparse_system(matrix, rhs)),
+        nexusq::core::NumericalError
+    );
+}
+
+TEST(SparseSolverTests, RejectsDimensionMismatch) {
+    SparseMatrix matrix(3, 3);
+    matrix.insert(0, 0) = 1.0;
+    matrix.insert(1, 1) = 1.0;
+    matrix.insert(2, 2) = 1.0;
+
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_sparse_system(matrix, rhs)),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(SparseSolverTests, RejectsNonFiniteEntries) {
+    SparseMatrix matrix(2, 2);
+
+    matrix.insert(0, 0) = 1.0;
+    matrix.insert(1, 1) = std::numeric_limits<double>::infinity();
+
+    Vector rhs = Vector::Ones(2);
+
+    EXPECT_THROW(
+        static_cast<void>(solve_sparse_system(matrix, rhs)),
+        nexusq::core::InvalidArgumentError
     );
 }
