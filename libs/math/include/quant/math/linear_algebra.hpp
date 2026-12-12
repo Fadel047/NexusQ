@@ -3,7 +3,7 @@
 
 #include <Eigen/Core>
 
-#include "quant/core/types/numeric.hpp"
+#include <quant/core/types/numeric.hpp>
 
 namespace nexusq::math {
 

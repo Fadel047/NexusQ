@@ -1,6 +1,10 @@
 ﻿
 cmake_minimum_required(VERSION 3.20)
 
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+
 project(NexusQ
     VERSION 0.1.0
     DESCRIPTION "Modern C++ quantitative finance library"
@@ -16,22 +20,20 @@ option(NEXUSQ_BUILD_EXAMPLES "Build NexusQ examples" ON)
 
 include(FetchContent)
 
-# Eigen
-FetchContent_Declare(
-    Eigen3
-    URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
+if(NOT TARGET Eigen3::Eigen)
+    # Only the headers are needed. Skip Eigen's top-level tests and tools.
+    FetchContent_Declare(
+        Eigen3
+        URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+        SOURCE_SUBDIR Eigen
+    )
+    FetchContent_MakeAvailable(Eigen3)
 
-set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
-set(EIGEN_BUILD_CMAKE_PACKAGE OFF CACHE BOOL "" FORCE)
-
-FetchContent_MakeAvailable(Eigen3)
+    if(NOT TARGET Eigen3::Eigen)
+        add_library(Eigen3::Eigen INTERFACE IMPORTED)
+        target_include_directories(Eigen3::Eigen INTERFACE "${eigen3_SOURCE_DIR}")
+    endif()
+endif()
 
 # Library modules
 add_subdirectory(libs/core)

@@ -2,10 +2,10 @@
 #pragma once
 
 #include <cmath>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_number_generator.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_number_generator.hpp>
 
 namespace nexusq::math {
 
@@ -20,7 +20,7 @@ public:
         if (!std::isfinite(probability_) ||
             probability_ < 0.0 ||
             probability_ > 1.0) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "BernoulliDistribution: probability must be in [0, 1]"
             );
         }

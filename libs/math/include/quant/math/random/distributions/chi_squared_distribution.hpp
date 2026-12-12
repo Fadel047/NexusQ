@@ -3,10 +3,10 @@
 
 #include <cmath>
 #include <random>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_engine_adapter.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_engine_adapter.hpp>
 
 namespace nexusq::math {
 
@@ -20,7 +20,9 @@ public:
           degrees_of_freedom_(degrees_of_freedom) {
         if (!std::isfinite(degrees_of_freedom_) ||
             degrees_of_freedom_ <= 0.0) {
-            throw std::invalid_argument("Invalid chi-squared degrees of freedom");
+            throw core::InvalidArgumentError(
+                "Invalid chi-squared degrees of freedom"
+            );
         }
     }
 

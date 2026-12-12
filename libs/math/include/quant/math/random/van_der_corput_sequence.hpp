@@ -3,9 +3,9 @@
 
 #include <cmath>
 #include <limits>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
 
 namespace nexusq::math {
 
@@ -14,7 +14,7 @@ public:
     explicit VanDerCorputSequence(core::Size base = 2)
         : base_(base) {
         if (base_ < 2) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "VanDerCorputSequence: base must be at least 2"
             );
         }
@@ -44,7 +44,7 @@ public:
     [[nodiscard]]
     core::Real next() {
         if (exhausted_) {
-            throw std::overflow_error(
+            throw core::InvalidStateError(
                 "VanDerCorputSequence: sequence index exhausted"
             );
         }

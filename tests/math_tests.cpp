@@ -2,63 +2,65 @@
 #include <gtest/gtest.h>
 #include <cmath>
 #include <vector>
-#include <algorithm> 
+#include <algorithm>
 #include <utility>
 #include <limits>
+#include <stdexcept>
 #include <Eigen/Sparse>
 
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/math/linear_algebra.hpp"
-#include "quant/math/linear_algebra/cholesky.hpp"
-#include "quant/math/solvers/bisection.hpp"
-#include "quant/math/solvers/newton_raphson.hpp"
-#include "quant/math/solvers/brent.hpp"
-#include "quant/math/integration/trapezoidal.hpp"
-#include "quant/math/integration/simpson.hpp"
-#include "quant/math/integration/gauss_legendre.hpp"
-#include "quant/math/integration/adaptive_simpson.hpp"
-#include "quant/math/interpolation/linear_interpolation.hpp"
-#include "quant/math/interpolation/cubic_spline.hpp"
-#include "quant/math/interpolation/pchip.hpp"
-#include "quant/math/interpolation/log_linear_interpolation.hpp"
-#include "quant/math/interpolation/flat_interpolation.hpp"
-#include "quant/math/interpolation/bilinear_interpolation.hpp"
-#include "quant/math/random/random_number_generator.hpp"
-#include "quant/math/random/pseudo_random_generator.hpp"
-#include "quant/math/random/distributions/uniform_distribution.hpp"
-#include "quant/math/random/distributions/normal_distribution.hpp"
-#include "quant/math/random/distributions/exponential_distribution.hpp"
-#include "quant/math/random/distributions/bernoulli_distribution.hpp"
-#include "quant/math/random/distributions/binomial_distribution.hpp"
-#include "quant/math/random/distributions/geometric_distribution.hpp"
-#include "quant/math/random/distributions/poisson_distribution.hpp"
-#include "quant/math/random/distributions/gamma_distribution.hpp"
-#include "quant/math/random/distributions/chi_squared_distribution.hpp"
-#include "quant/math/random/distributions/beta_distribution.hpp"
-#include "quant/math/random/distributions/lognormal_distribution.hpp"
-#include "quant/math/random/distributions/student_t_distribution.hpp"
-#include "quant/math/random/distributions/weibull_distribution.hpp"
-#include "quant/math/random/distributions/categorical_distribution.hpp"
-#include "quant/math/random/antithetic_sampler.hpp"
-#include "quant/math/random/antithetic_normal_sampler.hpp"
-#include "quant/math/random/control_variate.hpp"
-#include "quant/math/random/stratified_sampler.hpp"
-#include "quant/math/random/latin_hypercube_sampler.hpp"
-#include "quant/math/random/van_der_corput_sequence.hpp"
-#include "quant/math/random/sobol_sequence.hpp"
-#include "quant/math/linear_algebra/lu.hpp"
-#include "quant/math/linear_algebra/qr.hpp"
-#include "quant/math/linear_algebra/ldlt.hpp"
-#include "quant/math/linear_algebra/eigen_decomposition.hpp"
-#include "quant/math/linear_algebra/svd.hpp"
-#include "quant/math/linear_algebra/matrix_inverse.hpp"
-#include "quant/math/linear_algebra/determinant.hpp"
-#include "quant/math/linear_algebra/matrix_norm.hpp"
-#include "quant/math/linear_algebra/linear_solver.hpp"
-#include "quant/math/linear_algebra/least_squares.hpp"
-#include "quant/math/linear_algebra/tridiagonal_solver.hpp"
-#include "quant/math/linear_algebra/sparse_solver.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/linear_algebra.hpp>
+#include <quant/math/linear_algebra/cholesky.hpp>
+#include <quant/math/solvers/bisection.hpp>
+#include <quant/math/solvers/newton_raphson.hpp>
+#include <quant/math/solvers/brent.hpp>
+#include <quant/math/integration/trapezoidal.hpp>
+#include <quant/math/integration/simpson.hpp>
+#include <quant/math/integration/gauss_legendre.hpp>
+#include <quant/math/integration/adaptive_simpson.hpp>
+#include <quant/math/interpolation/linear_interpolation.hpp>
+#include <quant/math/interpolation/cubic_spline.hpp>
+#include <quant/math/interpolation/pchip.hpp>
+#include <quant/math/interpolation/log_linear_interpolation.hpp>
+#include <quant/math/interpolation/flat_interpolation.hpp>
+#include <quant/math/interpolation/bilinear_interpolation.hpp>
+#include <quant/math/random/random_number_generator.hpp>
+#include <quant/math/random/pseudo_random_generator.hpp>
+#include <quant/math/random/distributions/uniform_distribution.hpp>
+#include <quant/math/random/distributions/normal_distribution.hpp>
+#include <quant/math/random/distributions/exponential_distribution.hpp>
+#include <quant/math/random/distributions/bernoulli_distribution.hpp>
+#include <quant/math/random/distributions/binomial_distribution.hpp>
+#include <quant/math/random/distributions/geometric_distribution.hpp>
+#include <quant/math/random/distributions/poisson_distribution.hpp>
+#include <quant/math/random/distributions/gamma_distribution.hpp>
+#include <quant/math/random/distributions/chi_squared_distribution.hpp>
+#include <quant/math/random/distributions/beta_distribution.hpp>
+#include <quant/math/random/distributions/lognormal_distribution.hpp>
+#include <quant/math/random/distributions/student_t_distribution.hpp>
+#include <quant/math/random/distributions/weibull_distribution.hpp>
+#include <quant/math/random/distributions/categorical_distribution.hpp>
+#include <quant/math/random/antithetic_sampler.hpp>
+#include <quant/math/random/antithetic_normal_sampler.hpp>
+#include <quant/math/random/control_variate.hpp>
+#include <quant/math/random/stratified_sampler.hpp>
+#include <quant/math/random/latin_hypercube_sampler.hpp>
+#include <quant/math/random/van_der_corput_sequence.hpp>
+#include <quant/math/random/sobol_sequence.hpp>
+#include <quant/math/linear_algebra/lu.hpp>
+#include <quant/math/linear_algebra/qr.hpp>
+#include <quant/math/linear_algebra/ldlt.hpp>
+#include <quant/math/linear_algebra/eigen_decomposition.hpp>
+#include <quant/math/linear_algebra/svd.hpp>
+#include <quant/math/linear_algebra/matrix_inverse.hpp>
+#include <quant/math/linear_algebra/determinant.hpp>
+#include <quant/math/linear_algebra/matrix_norm.hpp>
+#include <quant/math/linear_algebra/linear_solver.hpp>
+#include <quant/math/linear_algebra/least_squares.hpp>
+#include <quant/math/linear_algebra/tridiagonal_solver.hpp>
+#include <quant/math/linear_algebra/sparse_solver.hpp>
 
 
 using namespace nexusq::math;
@@ -272,6 +274,16 @@ TEST(BisectionTests, RootAtEndpoint) {
     };
 
     EXPECT_DOUBLE_EQ(bisection(function, 1.0, 2.0), 1.0);}
+
+TEST(BisectionTests, PropagatesCallbackException) {
+    const auto function = [](double) -> double {
+        throw std::domain_error("Function outside its domain");
+    };
+    EXPECT_THROW(
+        static_cast<void>(bisection(function, -1.0, 1.0)),
+        std::domain_error
+    );
+}
 
 TEST(BisectionTests, InvalidInterval) {
     const auto function = [](double x) {
@@ -582,6 +594,28 @@ TEST(LinearInterpolationTests, SupportsNonUniformSpacing) {
     EXPECT_DOUBLE_EQ(interpolation(3.5), 7.0);
 }
 
+TEST(LinearInterpolationTests, HandlesOppositeExtremeValuesAndCoordinates) {
+    const auto max = std::numeric_limits<double>::max();
+    const LinearInterpolation values({0.0, 1.0}, {-max, max});
+    EXPECT_DOUBLE_EQ(values(0.0), -max);
+    EXPECT_DOUBLE_EQ(values(0.5), 0.0);
+    EXPECT_DOUBLE_EQ(values(1.0), max);
+
+    const LinearInterpolation coordinates({-max, max}, {0.0, 4.0});
+    EXPECT_DOUBLE_EQ(coordinates(0.0), 2.0);
+    EXPECT_DOUBLE_EQ(coordinates(max / 2.0), 3.0);
+}
+
+TEST(LinearInterpolationTests, RejectsUnrepresentableExtrapolation) {
+    const LinearInterpolation interpolation(
+        {0.0, 1.0}, {0.0, 2.0}, ExtrapolationPolicy::Linear
+    );
+    EXPECT_THROW(
+        static_cast<void>(interpolation(std::numeric_limits<double>::max())),
+        nexusq::core::NumericalError
+    );
+}
+
 TEST(LinearInterpolationTests, RejectsMismatchedData) {
     EXPECT_THROW(
         LinearInterpolation({0.0, 1.0}, {0.0}),
@@ -695,6 +729,31 @@ TEST(CubicSplineTests, SupportsNonUniformSpacing) {
     );
 
     EXPECT_NEAR(spline(2.0), 4.25, 1e-12);
+}
+
+TEST(CubicSplineTests, PreservesCurvatureAcrossScales) {
+    // The natural spline through (0,0), (1,1), (2,0) gives 11/16 at 1/2.
+    for (const double h : {1e-200, 1.0, 1e200}) {
+        const CubicSpline spline({0.0, h, 2.0 * h}, {0.0, 1.0, 0.0});
+        EXPECT_DOUBLE_EQ(spline(h / 2.0), 11.0 / 16.0);
+        EXPECT_DOUBLE_EQ(spline(h), 1.0);
+    }
+}
+
+TEST(CubicSplineTests, HandlesLargeOrdinatesAndDetectsOvershootOverflow) {
+    const auto max = std::numeric_limits<double>::max();
+    const CubicSpline spline({0.0, 1.0, 2.0}, {0.0, max, max});
+    EXPECT_DOUBLE_EQ(spline(1.0), max);
+    EXPECT_DOUBLE_EQ(spline(0.5), max * (19.0 / 32.0));
+    EXPECT_THROW(static_cast<void>(spline(1.5)), nexusq::core::NumericalError);
+}
+
+TEST(CubicSplineTests, ChecksOriginalDomainBeforeRescaling) {
+    const CubicSpline spline({0.0, 1e300}, {1.0, 2.0});
+    EXPECT_THROW(
+        static_cast<void>(spline(-1e-200)),
+        nexusq::core::InvalidArgumentError
+    );
 }
 
 TEST(CubicSplineTests, RejectsMismatchedData) {
@@ -830,6 +889,42 @@ TEST(PchipTests, HandlesFlatSegments) {
     );
 
     EXPECT_NEAR(interpolation(1.5), 2.0, 1e-12);
+}
+
+TEST(PchipTests, HandlesExtremeLinearData) {
+    const auto max = std::numeric_limits<double>::max();
+    const PchipInterpolation two_points({0.0, 1.0}, {-max, max});
+    EXPECT_DOUBLE_EQ(two_points(0.5), 0.0);
+
+    const PchipInterpolation three_points({-max, 0.0, max}, {-max, 0.0, max});
+    EXPECT_DOUBLE_EQ(three_points(-max / 2.0), -max / 2.0);
+    EXPECT_DOUBLE_EQ(three_points(0.0), 0.0);
+    EXPECT_DOUBLE_EQ(three_points(max / 2.0), max / 2.0);
+}
+
+TEST(PchipTests, PreservesSmallNonzeroSlopes) {
+    const PchipInterpolation interpolation(
+        {0.0, 1.0, 2.0, 3.0}, {0.0, 1e-308, 2e-308, 1.0}
+    );
+    EXPECT_DOUBLE_EQ(interpolation(0.5), 0.5e-308);
+}
+
+TEST(PchipTests, UsesWeightedHarmonicMeanOnUnevenIntervals) {
+    const PchipInterpolation forward({0.0, 1.0, 3.0}, {0.0, 1.0, 5.0});
+    const PchipInterpolation reversed({0.0, 2.0, 3.0}, {5.0, 1.0, 0.0});
+
+    // The slopes on the unit interval are 2/3 and 9/7.
+    constexpr double midpoint = 0.5 + (2.0 / 3.0 - 9.0 / 7.0) / 8.0;
+    EXPECT_DOUBLE_EQ(forward(0.5), midpoint);
+    EXPECT_DOUBLE_EQ(reversed(2.5), midpoint);
+}
+
+TEST(PchipTests, ChecksOriginalDomainBeforeRescaling) {
+    const PchipInterpolation interpolation({-1e300, 0.0}, {1.0, 2.0});
+    EXPECT_THROW(
+        static_cast<void>(interpolation(1e-200)),
+        nexusq::core::InvalidArgumentError
+    );
 }
 
 TEST(PchipTests, RejectsMismatchedData) {
@@ -1172,6 +1267,31 @@ TEST(BilinearInterpolationTests, ReturnsExactGridPoints) {
     EXPECT_DOUBLE_EQ(interpolation(1.0, 1.0), 4.0);
 }
 
+TEST(BilinearInterpolationTests, HandlesExtremeGridOnBothAxes) {
+    const auto max = std::numeric_limits<double>::max();
+    const BilinearInterpolation interpolation(
+        {-max, max}, {-max, max}, {{-max, max}, {max, -max}}
+    );
+    EXPECT_DOUBLE_EQ(interpolation(-max, -max), -max);
+    EXPECT_DOUBLE_EQ(interpolation(max, max), -max);
+    EXPECT_DOUBLE_EQ(interpolation(0.0, -max), 0.0);
+    EXPECT_DOUBLE_EQ(interpolation(max, 0.0), 0.0);
+    EXPECT_DOUBLE_EQ(interpolation(0.0, 0.0), 0.0);
+}
+
+TEST(BilinearInterpolationTests, IgnoresUnusedRowDuringExtrapolation) {
+    const auto max = std::numeric_limits<double>::max();
+    const BilinearInterpolation interpolation(
+        {0.0, 1.0}, {0.0, 1.0}, {{1.0, 2.0}, {0.0, max}},
+        ExtrapolationPolicy::Linear
+    );
+    EXPECT_DOUBLE_EQ(interpolation(2.0, 0.0), 3.0);
+    EXPECT_THROW(
+        static_cast<void>(interpolation(2.0, 1.0)),
+        nexusq::core::NumericalError
+    );
+}
+
 TEST(BilinearInterpolationTests, RejectsOutOfRangeArguments) {
     const BilinearInterpolation interpolation(
         {0.0, 1.0},
@@ -1326,6 +1446,16 @@ TEST(PseudoRandomGeneratorTests, UniformValuesAreInUnitInterval) {
     }
 }
 
+TEST(RandomNumberGeneratorTests, DistributionErrorsShareNexusQBase) {
+    PseudoRandomGenerator generator(42);
+    EXPECT_THROW(GammaDistribution(generator, -1.0), nexusq::core::NexusQError);
+    EXPECT_THROW(PoissonDistribution(generator, -1.0), nexusq::core::NexusQError);
+    EXPECT_THROW(
+        CategoricalDistribution(generator, {0.0, 0.0}),
+        nexusq::core::NexusQError
+    );
+}
+
 TEST(UniformDistributionTests, SamplesWithinBounds) {
     PseudoRandomGenerator generator(42);
     UniformDistribution distribution(generator, 2.0, 5.0);
@@ -1355,13 +1485,70 @@ TEST(UniformDistributionTests, RejectsInvalidBounds) {
 
     EXPECT_THROW(
         UniformDistribution(generator, 5.0, 2.0),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 
     EXPECT_THROW(
         UniformDistribution(generator, 2.0, 2.0),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
+}
+
+TEST(UniformDistributionTests, RejectsNonFiniteBounds) {
+    PseudoRandomGenerator generator(42);
+    const auto infinity = std::numeric_limits<double>::infinity();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+
+    EXPECT_THROW(
+        UniformDistribution(generator, -infinity, 1.0),
+        nexusq::core::InvalidArgumentError
+    );
+    EXPECT_THROW(
+        UniformDistribution(generator, 0.0, infinity),
+        nexusq::core::InvalidArgumentError
+    );
+    EXPECT_THROW(
+        UniformDistribution(generator, nan, 1.0),
+        nexusq::core::InvalidArgumentError
+    );
+    EXPECT_THROW(
+        UniformDistribution(generator, 0.0, nan),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(UniformDistributionTests, SupportsExtremeAndAdjacentBounds) {
+    PseudoRandomGenerator generator(42);
+    const auto max = std::numeric_limits<double>::max();
+    UniformDistribution wide(generator, -max, max);
+    UniformDistribution narrow(generator, 1.0, std::nextafter(1.0, 2.0));
+
+    for (int i = 0; i < 32; ++i) {
+        const auto value = wide.sample();
+        ASSERT_GE(value, -max);
+        ASSERT_LT(value, max);
+        ASSERT_EQ(narrow.sample(), 1.0);
+    }
+}
+
+TEST(NormalDistributionTests, ReseedingRestartsAllSharedDistributions) {
+    PseudoRandomGenerator generator(42);
+    RandomNumberGenerator& rng = generator;
+    NormalDistribution first(rng);
+    NormalDistribution second(rng, 3.0, 2.0);
+    const auto a = first.sample();
+    const auto b = second.sample();
+
+    rng.seed(42);
+    EXPECT_DOUBLE_EQ(first.sample(), a);
+    EXPECT_DOUBLE_EQ(second.sample(), b);
+
+    PseudoRandomGenerator reference(123);
+    NormalDistribution expected(reference);
+    rng.seed(123);
+    EXPECT_DOUBLE_EQ(first.sample(), expected.sample());
+    EXPECT_DOUBLE_EQ(first.sample(), expected.sample());
+    EXPECT_EQ(rng.next_uint64(), reference.next_uint64());
 }
 
 TEST(NormalDistributionTests, ReproducesSequenceWithSameSeed) {
@@ -1412,13 +1599,13 @@ TEST(NormalDistributionTests, RejectsInvalidParameters) {
 
     EXPECT_THROW(
         NormalDistribution(generator, 0.0, -1.0),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 
     EXPECT_THROW(
         NormalDistribution(generator, 0.0,
                            std::numeric_limits<double>::infinity()),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1470,12 +1657,12 @@ TEST(ExponentialDistributionTests, RejectsInvalidRate) {
 
     EXPECT_THROW(
         ExponentialDistribution(generator, 0.0),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 
     EXPECT_THROW(
         ExponentialDistribution(generator, -1.0),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1525,18 +1712,18 @@ TEST(BernoulliDistributionTests, RejectsInvalidProbabilities) {
 
     EXPECT_THROW(
         BernoulliDistribution(generator, -0.1),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 
     EXPECT_THROW(
         BernoulliDistribution(generator, 1.1),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 
     EXPECT_THROW(
         BernoulliDistribution(generator,
             std::numeric_limits<double>::quiet_NaN()),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1619,6 +1806,70 @@ TEST(BetaDistributionTests, SamplesWithinUnitInterval) {
         EXPECT_GE(value, 0.0);
         EXPECT_LE(value, 1.0);
     }
+}
+
+TEST(BetaDistributionTests, RejectsInvalidShapes) {
+    PseudoRandomGenerator generator(42);
+    const auto infinity = std::numeric_limits<double>::infinity();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(
+        BetaDistribution(generator, 0.0, 1.0),
+        nexusq::core::InvalidArgumentError
+    );
+    EXPECT_THROW(
+        BetaDistribution(generator, 1.0, -1.0),
+        nexusq::core::InvalidArgumentError
+    );
+    EXPECT_THROW(
+        BetaDistribution(generator, infinity, 1.0),
+        nexusq::core::InvalidArgumentError
+    );
+    EXPECT_THROW(
+        BetaDistribution(generator, 1.0, nan),
+        nexusq::core::InvalidArgumentError
+    );
+}
+
+TEST(BetaDistributionTests, HandlesShapesWhoseSumOverflows) {
+    PseudoRandomGenerator generator(42);
+    const auto max = std::numeric_limits<double>::max();
+    BetaDistribution distribution(generator, max, 0.75 * max);
+    EXPECT_DOUBLE_EQ(distribution.sample(), 4.0 / 7.0);
+}
+
+TEST(BetaDistributionTests, ReplaysSmallShapesAfterReseeding) {
+    PseudoRandomGenerator generator(42);
+    BetaDistribution distribution(generator, 0.25, 0.75);
+    const auto first = distribution.sample();
+    generator.seed(42);
+    EXPECT_DOUBLE_EQ(distribution.sample(), first);
+}
+
+TEST(BetaDistributionTests, PreservesMeanForTinyAndMixedShapes) {
+    PseudoRandomGenerator generator(42);
+    const auto tiny = std::numeric_limits<double>::denorm_min();
+    const auto check_mean = [&](double alpha, double beta, double expected) {
+        BetaDistribution distribution(generator, alpha, beta);
+        constexpr int count = 20000;
+        double sum = 0.0;
+        for (int i = 0; i < count; ++i) {
+            const auto value = distribution.sample();
+            ASSERT_GE(value, 0.0);
+            ASSERT_LE(value, 1.0);
+            sum += value;
+        }
+
+        // Six standard errors for a beta variate with mean alpha / (alpha + beta).
+        const auto variance = expected * (1.0 - expected) / (alpha + beta + 1.0);
+        EXPECT_NEAR(sum / count, expected, 6.0 * std::sqrt(variance / count));
+    };
+
+    check_mean(1e-6, 3e-6, 0.25);
+    check_mean(3.0 * tiny, tiny, 0.75);
+    check_mean(0.25, 0.75, 0.25);
+    check_mean(0.5, 2.0, 0.2);
+    check_mean(2.0, 0.5, 0.8);
+    check_mean(2.0, 5.0, 2.0 / 7.0);
 }
 
 TEST(LognormalDistributionTests, ProducesPositiveSamples) {
@@ -1725,6 +1976,16 @@ TEST(AntitheticNormalSamplerTests, ProducesDeterministicPairs) {
     }
 }
 
+TEST(AntitheticNormalSamplerTests, ReseedingRestartsPairs) {
+    PseudoRandomGenerator generator(42);
+    AntitheticNormalSampler sampler(generator, 3.0, 2.0);
+    const auto first = sampler.sample();
+    generator.seed(42);
+    const auto replay = sampler.sample();
+    EXPECT_DOUBLE_EQ(replay.first, first.first);
+    EXPECT_DOUBLE_EQ(replay.second, first.second);
+}
+
 TEST(AntitheticNormalSamplerTests, PairAverageEqualsMean) {
     PseudoRandomGenerator generator(42);
     AntitheticNormalSampler sampler(generator, 5.0, 1.5);
@@ -1773,7 +2034,7 @@ TEST(ControlVariateTests, RejectsEmptySamples) {
 
     EXPECT_THROW(
         (void)estimator.estimate({}, {}),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1782,7 +2043,7 @@ TEST(ControlVariateTests, RejectsDifferentSampleSizes) {
 
     EXPECT_THROW(
         (void)estimator.estimate({1.0, 2.0}, {1.0}),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1794,7 +2055,7 @@ TEST(ControlVariateTests, RejectsNonFiniteSamples) {
             {1.0, std::numeric_limits<double>::infinity()},
             {1.0, 2.0}
         ),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1842,7 +2103,7 @@ TEST(StratifiedSamplerTests, RejectsZeroSampleCount) {
 
     EXPECT_THROW(
         (void)sampler.sample(0),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1912,7 +2173,7 @@ TEST(LatinHypercubeSamplerTests, RejectsZeroSampleCount) {
 
     EXPECT_THROW(
         (void)sampler.sample(0, 5),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1922,7 +2183,7 @@ TEST(LatinHypercubeSamplerTests, RejectsZeroDimension) {
 
     EXPECT_THROW(
         (void)sampler.sample(100, 0),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -1971,7 +2232,7 @@ TEST(VanDerCorputSequenceTests, ResetsSequence) {
 TEST(VanDerCorputSequenceTests, RejectsInvalidBase) {
     EXPECT_THROW(
         VanDerCorputSequence sequence(1),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -2051,12 +2312,12 @@ TEST(SobolSequenceTests, ResetsSequence) {
 TEST(SobolSequenceTests, RejectsInvalidDimensions) {
     EXPECT_THROW(
         SobolSequence sequence(0),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 
     EXPECT_THROW(
         SobolSequence sequence(11),
-        std::invalid_argument
+        nexusq::core::InvalidArgumentError
     );
 }
 
@@ -3330,16 +3591,79 @@ TEST(TridiagonalSolverTests, RejectsInvalidDimensions) {
     );
 }
 
-TEST(TridiagonalSolverTests, RejectsZeroPivot) {
-    Vector lower = Vector::Ones(1);
+TEST(TridiagonalSolverTests, SolvesWithZeroLeadingDiagonal) {
+    const Vector off_diagonal = Vector::Ones(1);
     Vector diagonal(2);
     diagonal << 0.0, 2.0;
-    Vector upper = Vector::Ones(1);
-    Vector rhs = Vector::Ones(2);
+    const Vector rhs = Vector::Ones(2);
+    const Vector solution =
+        solve_tridiagonal(off_diagonal, diagonal, off_diagonal, rhs);
+
+    EXPECT_DOUBLE_EQ(solution(0), -1.0);
+    EXPECT_DOUBLE_EQ(solution(1), 1.0);
+}
+
+TEST(TridiagonalSolverTests, AvoidsCancellationWithTinyLeadingPivot) {
+    const Vector off_diagonal = Vector::Ones(1);
+    Vector diagonal(2);
+    diagonal << std::ldexp(1.0, -50), 1.0;
+    Vector rhs(2);
+    rhs << 1.0, 1.0625;
+
+    const Vector solution =
+        solve_tridiagonal(off_diagonal, diagonal, off_diagonal, rhs);
+
+    EXPECT_DOUBLE_EQ(diagonal(0) * solution(0) + solution(1), rhs(0));
+    EXPECT_DOUBLE_EQ(solution(0) + solution(1), rhs(1));
+}
+
+TEST(TridiagonalSolverTests, HandlesConsecutiveRowSwaps) {
+    Vector lower(3), diagonal(4), upper(3), rhs(4), expected(4);
+    lower << 4.0, -5.0, 1.0;
+    diagonal << 1.0, 1.0, 2.0, 3.0;
+    upper << 2.0, 3.0, 4.0;
+    rhs << -3.0, 11.0, 32.0, 15.0;
+    expected << 1.0, -2.0, 3.0, 4.0;
+
+    EXPECT_TRUE(
+        solve_tridiagonal(lower, diagonal, upper, rhs).isApprox(expected, 1e-14)
+    );
+}
+
+TEST(TridiagonalSolverTests, PivotsAfterEliminationCreatesZero) {
+    Vector lower(3), diagonal(4), rhs(4), expected(4);
+    lower << 2.0, 2.0, 0.0;
+    diagonal << 2.0, 1.0, 2.0, 1.0;
+    const Vector upper = Vector::Ones(3);
+    rhs << 4.0, 7.0, 14.0, 4.0;
+    expected << 1.0, 2.0, 3.0, 4.0;
+
+    EXPECT_TRUE(
+        solve_tridiagonal(lower, diagonal, upper, rhs).isApprox(expected, 1e-14)
+    );
+}
+
+TEST(TridiagonalSolverTests, RejectsSingularSystem) {
+    const Vector off_diagonal = Vector::Ones(1);
+    const Vector diagonal = Vector::Ones(2);
+    const Vector rhs = Vector::Ones(2);
 
     EXPECT_THROW(
         static_cast<void>(
-            solve_tridiagonal(lower, diagonal, upper, rhs)
+            solve_tridiagonal(off_diagonal, diagonal, off_diagonal, rhs)
+        ),
+        nexusq::core::NumericalError
+    );
+}
+
+TEST(TridiagonalSolverTests, RejectsNonFiniteSolution) {
+    const Vector empty(0);
+    const Vector diagonal = Vector::Constant(1, 0.5);
+    const Vector rhs = Vector::Constant(1, std::numeric_limits<double>::max());
+
+    EXPECT_THROW(
+        static_cast<void>(
+            solve_tridiagonal(empty, diagonal, empty, rhs)
         ),
         nexusq::core::NumericalError
     );

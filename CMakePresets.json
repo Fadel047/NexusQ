@@ -2,8 +2,8 @@
 {
   "version": 6,
   "cmakeMinimumRequired": {
-    "major": 3,
-    "minor": 20,
+    "major": 4,
+    "minor": 2,
     "patch": 0
   },
   "configurePresets": [
@@ -12,7 +12,11 @@
       "displayName": "Windows MSVC 2026 (x64)",
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/build"
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "NEXUSQ_BUILD_TESTS": "ON",
+        "NEXUSQ_BUILD_EXAMPLES": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -30,6 +34,9 @@
       "configuration": "Release",
       "output": {
         "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
       }
     }
   ]

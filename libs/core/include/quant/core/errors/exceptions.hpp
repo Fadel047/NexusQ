@@ -2,7 +2,6 @@
 #pragma once
 
 #include <stdexcept>
-#include <string>
 
 namespace nexusq::core {
 
@@ -14,6 +13,11 @@ public:
 class InvalidArgumentError : public NexusQError {
 public:
     using NexusQError::NexusQError;
+};
+
+class OutOfRangeError : public InvalidArgumentError {
+public:
+    using InvalidArgumentError::InvalidArgumentError;
 };
 
 class InvalidStateError : public NexusQError {

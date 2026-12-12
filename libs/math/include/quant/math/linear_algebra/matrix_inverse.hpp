@@ -3,8 +3,8 @@
 
 #include <Eigen/LU>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/math/linear_algebra.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/math/linear_algebra.hpp>
 
 namespace nexusq::math {
 

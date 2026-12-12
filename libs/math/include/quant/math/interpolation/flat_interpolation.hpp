@@ -6,9 +6,9 @@
 #include <utility>
 #include <vector>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/interpolation/interpolation_policy.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/interpolation/interpolation_policy.hpp>
 
 namespace nexusq::math {
 

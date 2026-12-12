@@ -5,9 +5,9 @@ int main()
 {
     std::cout << "Welcome to NexusQ!\n";
     std::cout << "Version: "
-              << quant::version_major << "."
-              << quant::version_minor << "."
-              << quant::version_patch << '\n';
+              << nexusq::core::version_major << "."
+              << nexusq::core::version_minor << "."
+              << nexusq::core::version_patch << '\n';
 
     return 0;
 }

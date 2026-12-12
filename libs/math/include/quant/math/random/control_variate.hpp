@@ -2,10 +2,10 @@
 #pragma once
 
 #include <cmath>
-#include <stdexcept>
 #include <vector>
 
-#include "quant/core/types/numeric.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
 
 namespace nexusq::math {
 
@@ -14,7 +14,7 @@ public:
     explicit ControlVariate(core::Real control_mean)
         : control_mean_(control_mean) {
         if (!std::isfinite(control_mean_)) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "ControlVariate: control mean must be finite"
             );
         }
@@ -27,7 +27,7 @@ public:
     ) const {
         if (observations.size() != controls.size() ||
             observations.empty()) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "ControlVariate: samples must have equal non-zero sizes"
             );
         }
@@ -40,7 +40,7 @@ public:
         for (core::Size i = 0; i < count; ++i) {
             if (!std::isfinite(observations[i]) ||
                 !std::isfinite(controls[i])) {
-                throw std::invalid_argument(
+                throw core::InvalidArgumentError(
                     "ControlVariate: samples must be finite"
                 );
             }

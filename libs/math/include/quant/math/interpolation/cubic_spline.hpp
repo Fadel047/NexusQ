@@ -6,9 +6,10 @@
 #include <utility>
 #include <vector>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/interpolation/interpolation_policy.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/interpolation/detail/interpolation_arithmetic.hpp>
+#include <quant/math/interpolation/interpolation_policy.hpp>
 
 namespace nexusq::math {
 
@@ -37,6 +38,7 @@ public:
         }
 
         const core::Size n = x_.size();
+        core::Real max_y = 0.0;
 
         for (core::Size i = 0; i < n; ++i) {
             if (!std::isfinite(x_[i]) || !std::isfinite(y_[i])) {
@@ -50,8 +52,13 @@ public:
                     "Spline abscissas must be strictly increasing"
                 );
             }
+            max_y = std::max(max_y, std::abs(y_[i]));
         }
 
+        x_scale_ = detail::normalize_cubic_data(
+            x_, std::max(std::abs(x_.front()), std::abs(x_.back()))
+        );
+        y_scale_ = detail::normalize_cubic_data(y_, max_y);
         second_derivatives_.assign(n, 0.0);
 
         if (n == 2) {
@@ -86,17 +93,19 @@ public:
             rhs[i] -= factor * rhs[i - 1];
         }
 
-        second_derivatives_[n - 2] =
-            rhs[n - 3] / diagonal[n - 3];
+        second_derivatives_[n - 2] = detail::checked_interpolation(
+            rhs[n - 3] / diagonal[n - 3]
+        );
 
         for (core::Index i = static_cast<core::Index>(n) - 4;
              i >= 0;
              --i) {
             const core::Size j = static_cast<core::Size>(i);
 
-            second_derivatives_[j + 1] =
+            second_derivatives_[j + 1] = detail::checked_interpolation(
                 (rhs[j] - upper[j] * second_derivatives_[j + 2]) /
-                diagonal[j];
+                diagonal[j]
+            );
         }
     }
 
@@ -108,14 +117,27 @@ public:
             );
         }
 
-        if (value < x_.front()) {
-            return extrapolate(value, false);
+        return detail::checked_interpolation(evaluate(value) * y_scale_);
+    }
+
+    [[nodiscard]]
+    core::Size size() const noexcept {
+        return x_.size();
+    }
+
+private:
+    [[nodiscard]]
+    core::Real evaluate(core::Real value) const {
+        // Scaling a tiny out-of-range query can round it onto a zero endpoint.
+        if (value < x_.front() * x_scale_) {
+            return extrapolate(value / x_scale_, false);
         }
 
-        if (value > x_.back()) {
-            return extrapolate(value, true);
+        if (value > x_.back() * x_scale_) {
+            return extrapolate(value / x_scale_, true);
         }
 
+        value /= x_scale_;
         if (value == x_.back()) {
             return y_.back();
         }
@@ -129,6 +151,10 @@ public:
         const core::Size i =
             static_cast<core::Size>(upper - x_.begin() - 1);
 
+        if (value == x_[i]) {
+            return y_[i];
+        }
+
         const core::Real h = x_[i + 1] - x_[i];
         const core::Real a = (x_[i + 1] - value) / h;
         const core::Real b = (value - x_[i]) / h;
@@ -140,12 +166,6 @@ public:
                h * h / 6.0;
     }
 
-    [[nodiscard]]
-    core::Size size() const noexcept {
-        return x_.size();
-    }
-
-private:
     [[nodiscard]]
     core::Real endpoint_derivative(bool right) const noexcept {
         const core::Size n = x_.size();
@@ -179,22 +199,15 @@ private:
             return endpoint_value;
         }
 
-        const core::Real result =
-            endpoint_value + endpoint_derivative(right) * (value - endpoint);
-
-        if (!std::isfinite(result)) {
-            throw core::NumericalError(
-                "Spline extrapolation produced a non-finite result"
-            );
-        }
-
-        return result;
+        return endpoint_value + endpoint_derivative(right) * (value - endpoint);
     }
 
     std::vector<core::Real> x_;
     std::vector<core::Real> y_;
     std::vector<core::Real> second_derivatives_;
     ExtrapolationPolicy extrapolation_;
+    core::Real x_scale_;
+    core::Real y_scale_;
 };
 
 } // namespace nexusq::math

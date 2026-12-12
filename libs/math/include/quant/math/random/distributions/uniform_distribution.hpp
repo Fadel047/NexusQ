@@ -1,10 +1,11 @@
 
 #pragma once
 
-#include <stdexcept>
+#include <cmath>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_number_generator.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_number_generator.hpp>
 
 namespace nexusq::math {
 
@@ -18,16 +19,23 @@ public:
         : generator_(generator),
           lower_(lower),
           upper_(upper) {
-        if (!(lower_ < upper_)) {
-            throw std::invalid_argument(
-                "UniformDistribution: lower bound must be less than upper bound"
+        if (!std::isfinite(lower_) || !std::isfinite(upper_) || lower_ >= upper_) {
+            throw core::InvalidArgumentError(
+                "UniformDistribution requires finite bounds with lower < upper"
             );
         }
     }
 
     [[nodiscard]]
     core::Real sample() {
-        return lower_ + (upper_ - lower_) * generator_.uniform();
+        const auto u = generator_.uniform();
+        if (!(u >= 0.0 && u < 1.0)) {
+            throw core::NumericalError("Uniform variate outside [0, 1)");
+        }
+
+        const auto value = std::lerp(lower_, upper_, u);
+        // A valid draw can round to the excluded endpoint.
+        return value == upper_ ? std::nextafter(upper_, lower_) : value;
     }
 
 private:

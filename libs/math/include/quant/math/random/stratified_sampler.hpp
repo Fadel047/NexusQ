@@ -1,11 +1,11 @@
 
 #pragma once
 
-#include <stdexcept>
 #include <vector>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_number_generator.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_number_generator.hpp>
 
 namespace nexusq::math {
 
@@ -17,7 +17,7 @@ public:
     [[nodiscard]]
     std::vector<core::Real> sample(core::Size count) {
         if (count == 0) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "StratifiedSampler: sample count must be positive"
             );
         }

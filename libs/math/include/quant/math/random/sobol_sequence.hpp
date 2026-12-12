@@ -5,10 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <stdexcept>
 #include <vector>
 
-#include "quant/core/types/numeric.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
 
 namespace nexusq::math {
 
@@ -19,7 +19,7 @@ public:
     explicit SobolSequence(core::Size dimension)
         : dimension_(dimension) {
         if (dimension_ == 0 || dimension_ > max_dimension) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "SobolSequence: dimension must be between 1 and 10"
             );
         }
@@ -53,7 +53,7 @@ public:
     [[nodiscard]]
     std::vector<core::Real> next() {
         if (exhausted_) {
-            throw std::overflow_error(
+            throw core::InvalidStateError(
                 "SobolSequence: sequence index exhausted"
             );
         }

@@ -1,11 +1,13 @@
 
 #pragma once
 
+#include <cmath>
 #include <Eigen/Sparse>
 #include <Eigen/SparseLU>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/math/linear_algebra.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/linear_algebra.hpp>
 
 namespace nexusq::math {
 

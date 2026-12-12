@@ -6,9 +6,10 @@
 #include <utility>
 #include <vector>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/interpolation/interpolation_policy.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/interpolation/detail/interpolation_arithmetic.hpp>
+#include <quant/math/interpolation/interpolation_policy.hpp>
 
 namespace nexusq::math {
 
@@ -101,33 +102,24 @@ public:
         const core::Size i = find_interval(x_, x_value);
         const core::Size j = find_interval(y_, y_value);
 
-        const core::Real tx =
-            (x_value - x_[i]) / (x_[i + 1] - x_[i]);
-
-        const core::Real ty =
-            (y_value - y_[j]) / (y_[j + 1] - y_[j]);
-
-        const core::Real z00 = z_[j][i];
-        const core::Real z10 = z_[j][i + 1];
-        const core::Real z01 = z_[j + 1][i];
-        const core::Real z11 = z_[j + 1][i + 1];
-
-        const core::Real lower =
-            z00 + tx * (z10 - z00);
-
-        const core::Real upper =
-            z01 + tx * (z11 - z01);
-
-        const core::Real result =
-            lower + ty * (upper - lower);
-
-        if (!std::isfinite(result)) {
-            throw core::NumericalError(
-                "Bilinear interpolation produced a non-finite result"
+        const auto tx = detail::interpolation_weight(x_value, x_[i], x_[i + 1]);
+        const auto ty = detail::interpolation_weight(y_value, y_[j], y_[j + 1]);
+        const auto row_value = [&](core::Size row) {
+            return detail::checked_interpolation(
+                std::lerp(z_[row][i], z_[row][i + 1], tx)
             );
+        };
+
+        if (ty == 0.0) {
+            return row_value(j);
+        }
+        if (ty == 1.0) {
+            return row_value(j + 1);
         }
 
-        return result;
+        return detail::checked_interpolation(
+            std::lerp(row_value(j), row_value(j + 1), ty)
+        );
     }
 
     [[nodiscard]]

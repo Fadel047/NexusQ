@@ -3,8 +3,8 @@
 
 #include <limits>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_number_generator.hpp"
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_number_generator.hpp>
 
 namespace nexusq::math {
 

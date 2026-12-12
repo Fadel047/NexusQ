@@ -3,10 +3,10 @@
 
 #include <cmath>
 #include <random>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_engine_adapter.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_engine_adapter.hpp>
 
 namespace nexusq::math {
 
@@ -22,7 +22,7 @@ public:
           scale_(scale) {
         if (!std::isfinite(shape_) || shape_ <= 0.0 ||
             !std::isfinite(scale_) || scale_ <= 0.0) {
-            throw std::invalid_argument("Invalid gamma parameters");
+            throw core::InvalidArgumentError("Invalid gamma parameters");
         }
     }
 

@@ -6,9 +6,10 @@
 #include <utility>
 #include <vector>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/interpolation/interpolation_policy.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/interpolation/detail/interpolation_arithmetic.hpp>
+#include <quant/math/interpolation/interpolation_policy.hpp>
 
 namespace nexusq::math {
 
@@ -17,8 +18,8 @@ public:
     PchipInterpolation(
         std::vector<core::Real> x,
         std::vector<core::Real> y,
-        ExtrapolationPolicy extrapolation = ExtrapolationPolicy::None)
-        
+        ExtrapolationPolicy extrapolation = ExtrapolationPolicy::None
+    )
         : x_(std::move(x)),
           y_(std::move(y)),
           extrapolation_(extrapolation) {
@@ -36,6 +37,7 @@ public:
             );
         }
 
+        core::Real max_y = 0.0;
         for (core::Size i = 0; i < x_.size(); ++i) {
             if (!std::isfinite(x_[i]) || !std::isfinite(y_[i])) {
                 throw core::InvalidArgumentError(
@@ -48,8 +50,13 @@ public:
                     "PCHIP abscissas must be strictly increasing"
                 );
             }
+            max_y = std::max(max_y, std::abs(y_[i]));
         }
 
+        x_scale_ = detail::normalize_cubic_data(
+            x_, std::max(std::abs(x_.front()), std::abs(x_.back()))
+        );
+        y_scale_ = detail::normalize_cubic_data(y_, max_y);
         calculate_slopes();
     }
 
@@ -61,14 +68,27 @@ public:
             );
         }
 
-        if (value < x_.front()) {
-            return extrapolate(value, false);
+        return detail::checked_interpolation(evaluate(value) * y_scale_);
+    }
+
+    [[nodiscard]]
+    core::Size size() const noexcept {
+        return x_.size();
+    }
+
+private:
+    [[nodiscard]]
+    core::Real evaluate(core::Real value) const {
+        // Scaling a tiny out-of-range query can round it onto a zero endpoint.
+        if (value < x_.front() * x_scale_) {
+            return extrapolate(value / x_scale_, false);
         }
 
-        if (value > x_.back()) {
-            return extrapolate(value, true);
+        if (value > x_.back() * x_scale_) {
+            return extrapolate(value / x_scale_, true);
         }
 
+        value /= x_scale_;
         if (value == x_.back()) {
             return y_.back();
         }
@@ -90,21 +110,13 @@ public:
     }
 
     [[nodiscard]]
-    core::Size size() const noexcept {
-        return x_.size();
-    }
-
-private:
-    [[nodiscard]]
     static core::Real endpoint_slope(
         core::Real h0,
         core::Real h1,
         core::Real delta0,
         core::Real delta1
     ) {
-        core::Real slope =
-            ((2.0 * h0 + h1) * delta0 - h0 * delta1) /
-            (h0 + h1);
+        core::Real slope = std::lerp(delta0, delta1, -h0 / (h0 + h1));
 
         if ((slope > 0.0 && delta0 <= 0.0) ||
             (slope < 0.0 && delta0 >= 0.0)) {
@@ -118,7 +130,7 @@ private:
             }
         }
 
-        return slope;
+        return detail::checked_interpolation(slope);
     }
 
     void calculate_slopes() {
@@ -131,7 +143,9 @@ private:
 
         for (core::Size i = 0; i < n - 1; ++i) {
             h[i] = x_[i + 1] - x_[i];
-            delta[i] = (y_[i + 1] - y_[i]) / h[i];
+            delta[i] = detail::checked_interpolation(
+                (y_[i + 1] - y_[i]) / h[i]
+            );
         }
 
         if (n == 2) {
@@ -155,15 +169,21 @@ private:
             const core::Real previous = delta[i - 1];
             const core::Real next = delta[i];
 
-            if ((previous > 0.0 && next > 0.0) ||
-                (previous < 0.0 && next < 0.0)) {
-                const core::Real w1 = 2.0 * h[i] + h[i - 1];
-                const core::Real w2 = h[i] + 2.0 * h[i - 1];
-
-                slopes_[i] = (w1 + w2) /
-                    (w1 / previous + w2 / next);
-            } else {
+            if (previous == 0.0 || next == 0.0 ||
+                std::signbit(previous) != std::signbit(next)) {
                 slopes_[i] = 0.0;
+                continue;
+            }
+
+            // Scale the harmonic mean by the smaller secant to avoid
+            // taking reciprocals of very small slopes.
+            const auto weight = (1.0 + h[i] / (h[i] + h[i - 1])) / 3.0;
+            if (std::abs(previous) <= std::abs(next)) {
+                slopes_[i] = previous /
+                    (weight + (1.0 - weight) * (previous / next));
+            } else {
+                slopes_[i] = next /
+                    ((1.0 - weight) + weight * (next / previous));
             }
         }
     }
@@ -206,16 +226,7 @@ private:
 
             case ExtrapolationPolicy::Linear: {
                 const core::Size i = right ? x_.size() - 1 : 0;
-                const core::Real result =
-                    y_[i] + slopes_[i] * (value - x_[i]);
-
-                if (!std::isfinite(result)) {
-                    throw core::NumericalError(
-                        "PCHIP extrapolation produced a non-finite result"
-                    );
-                }
-
-                return result;
+                return y_[i] + slopes_[i] * (value - x_[i]);
             }
         }
 
@@ -228,6 +239,8 @@ private:
     std::vector<core::Real> y_;
     std::vector<core::Real> slopes_;
     ExtrapolationPolicy extrapolation_;
+    core::Real x_scale_;
+    core::Real y_scale_;
 };
 
 } // namespace nexusq::math

@@ -3,7 +3,8 @@
 
 #include <chrono>
 #include <compare>
-#include <stdexcept>
+
+#include <quant/core/errors/exceptions.hpp>
 
 namespace nexusq::core {
 
@@ -45,7 +46,7 @@ private:
         unsigned second
     ) {
         if (hour > 23 || minute > 59 || second > 59) {
-            throw std::invalid_argument("Invalid time");
+            throw InvalidArgumentError("Invalid time");
         }
 
         return std::chrono::hours{hour}

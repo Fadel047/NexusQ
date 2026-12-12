@@ -5,7 +5,8 @@
 #include <random>
 #include <limits>
 
-#include "quant/math/random/random_number_generator.hpp"
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_number_generator.hpp>
 
 namespace nexusq::math {
 
@@ -16,6 +17,7 @@ public:
 
     void seed(core::UInt64 value) override {
         engine_.seed(value);
+        mark_reseeded();
     }
 
     [[nodiscard]]

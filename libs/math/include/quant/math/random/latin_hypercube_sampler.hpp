@@ -3,11 +3,11 @@
 
 #include <algorithm>
 #include <numeric>
-#include <stdexcept>
 #include <vector>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_engine_adapter.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_engine_adapter.hpp>
 
 namespace nexusq::math {
 
@@ -22,7 +22,7 @@ public:
         core::Size dimension
     ) {
         if (sample_count == 0 || dimension == 0) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "LatinHypercubeSampler: sample count and dimension must be positive"
             );
         }

@@ -3,10 +3,10 @@
 
 #include <cmath>
 #include <numbers>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_number_generator.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_number_generator.hpp>
 
 namespace nexusq::math {
 
@@ -21,14 +21,14 @@ public:
           mean_(mean),
           standard_deviation_(standard_deviation) {
         if (!std::isfinite(mean_)) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "NormalDistribution: mean must be finite"
             );
         }
 
         if (!std::isfinite(standard_deviation_) ||
             standard_deviation_ < 0.0) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "NormalDistribution: standard deviation must be finite and non-negative"
             );
         }
@@ -36,7 +36,7 @@ public:
 
     [[nodiscard]]
     core::Real sample() {
-        if (has_spare_) {
+        if (has_spare_ && spare_generation_ == generator_.seed_generation()) {
             has_spare_ = false;
             return mean_ + standard_deviation_ * spare_;
         }
@@ -53,6 +53,7 @@ public:
 
         const core::Real z1 = radius * std::cos(angle);
         spare_ = radius * std::sin(angle);
+        spare_generation_ = generator_.seed_generation();
         has_spare_ = true;
 
         return mean_ + standard_deviation_ * z1;
@@ -64,6 +65,7 @@ private:
     core::Real standard_deviation_;
 
     core::Real spare_ = 0.0;
+    core::UInt64 spare_generation_ = 0;
     bool has_spare_ = false;
 };
 

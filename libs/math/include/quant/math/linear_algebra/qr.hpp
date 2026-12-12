@@ -1,11 +1,11 @@
 
 #pragma once
 
-#include <algorithm>
 #include <Eigen/QR>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/math/linear_algebra.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/linear_algebra.hpp>
 
 namespace nexusq::math {
 
@@ -32,8 +32,6 @@ inline QRDecomposition qr(const Matrix& matrix) {
     Eigen::ColPivHouseholderQR<Matrix> decomposition(matrix);
 
     const Eigen::Index rows = matrix.rows();
-    const Eigen::Index cols = matrix.cols();
-    const Eigen::Index diagonal_size = std::min(rows, cols);
 
     Matrix orthogonal =
         decomposition.householderQ() * Matrix::Identity(rows, rows);

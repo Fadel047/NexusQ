@@ -2,10 +2,10 @@
 #pragma once
 
 #include <cmath>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_number_generator.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_number_generator.hpp>
 
 namespace nexusq::math {
 
@@ -18,7 +18,7 @@ public:
         : generator_(generator),
           rate_(rate) {
         if (!std::isfinite(rate_) || rate_ <= 0.0) {
-            throw std::invalid_argument(
+            throw core::InvalidArgumentError(
                 "ExponentialDistribution: rate must be finite and positive"
             );
         }

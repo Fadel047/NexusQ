@@ -3,10 +3,10 @@
 
 #include <cmath>
 #include <random>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_engine_adapter.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_engine_adapter.hpp>
 
 namespace nexusq::math {
 
@@ -23,7 +23,7 @@ public:
         if (!std::isfinite(log_mean_) ||
             !std::isfinite(log_standard_deviation_) ||
             log_standard_deviation_ <= 0.0) {
-            throw std::invalid_argument("Invalid lognormal parameters");
+            throw core::InvalidArgumentError("Invalid lognormal parameters");
         }
     }
 

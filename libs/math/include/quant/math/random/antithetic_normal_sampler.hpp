@@ -1,8 +1,8 @@
 
 #pragma once
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/distributions/normal_distribution.hpp"
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/distributions/normal_distribution.hpp>
 
 namespace nexusq::math {
 

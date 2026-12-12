@@ -3,10 +3,10 @@
 
 #include <cmath>
 #include <random>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_engine_adapter.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_engine_adapter.hpp>
 
 namespace nexusq::math {
 
@@ -19,7 +19,7 @@ public:
         : engine_(generator),
           rate_(rate) {
         if (!std::isfinite(rate_) || rate_ < 0.0) {
-            throw std::invalid_argument("Invalid Poisson rate");
+            throw core::InvalidArgumentError("Invalid Poisson rate");
         }
     }
 

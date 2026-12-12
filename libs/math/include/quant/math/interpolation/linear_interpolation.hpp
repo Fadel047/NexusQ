@@ -6,9 +6,10 @@
 #include <utility>
 #include <vector>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/interpolation/interpolation_policy.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/interpolation/detail/interpolation_arithmetic.hpp>
+#include <quant/math/interpolation/interpolation_policy.hpp>
 
 namespace nexusq::math {
 
@@ -94,10 +95,8 @@ private:
         core::Real value,
         core::Size i
     ) const {
-        const core::Real weight =
-            (value - x_[i]) / (x_[i + 1] - x_[i]);
-
-        return y_[i] + weight * (y_[i + 1] - y_[i]);
+        const auto weight = detail::interpolation_weight(value, x_[i], x_[i + 1]);
+        return detail::checked_interpolation(std::lerp(y_[i], y_[i + 1], weight));
     }
 
     [[nodiscard]]

@@ -4,12 +4,15 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
-#include "quant/core/errors/exceptions.hpp"
-#include "quant/math/linear_algebra.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/linear_algebra.hpp>
 
 namespace nexusq::math {
 
+// Partial pivoting between adjacent rows preserves linear time and storage.
 [[nodiscard]]
 inline Vector solve_tridiagonal(
     const Vector& lower,
@@ -42,47 +45,55 @@ inline Vector solve_tridiagonal(
     const core::Real tolerance =
         std::numeric_limits<core::Real>::epsilon() * scale * n;
 
-    Vector modified_upper(n - 1);
-    Vector modified_rhs(n);
-
-    core::Real pivot = diagonal(0);
-
-    if (std::abs(pivot) <= tolerance) {
-        throw core::NumericalError(
-            "Tridiagonal solver encountered a zero or unstable pivot"
-        );
-    }
-
-    if (n > 1) {
-        modified_upper(0) = upper(0) / pivot;
-    }
-
-    modified_rhs(0) = rhs(0) / pivot;
-
-    for (Eigen::Index i = 1; i < n; ++i) {
-        pivot = diagonal(i) - lower(i - 1) * modified_upper(i - 1);
-
-        if (std::abs(pivot) <= tolerance) {
+    const auto check_pivot = [tolerance](core::Real pivot) {
+        if (!std::isfinite(pivot) || std::abs(pivot) <= tolerance) {
             throw core::NumericalError(
-                "Tridiagonal solver encountered a zero or unstable pivot"
+                "Tridiagonal solver encountered a non-finite or unstable pivot"
             );
         }
+    };
 
-        if (i < n - 1) {
-            modified_upper(i) = upper(i) / pivot;
+    Vector pivots = diagonal;
+    Vector first_upper = upper;
+    Vector second_upper = Vector::Zero(std::max<Eigen::Index>(0, n - 2));
+    Vector solution = rhs;
+
+    for (Eigen::Index i = 0; i < n - 1; ++i) {
+        auto below = lower(i);
+        const bool swap_rows = std::abs(below) > std::abs(pivots(i));
+        if (swap_rows) {
+            std::swap(pivots(i), below);
+            std::swap(first_upper(i), pivots(i + 1));
+            std::swap(solution(i), solution(i + 1));
         }
 
-        modified_rhs(i) =
-            (rhs(i) - lower(i - 1) * modified_rhs(i - 1)) / pivot;
+        check_pivot(pivots(i));
+        const auto factor = below / pivots(i);
+        pivots(i + 1) -= factor * first_upper(i);
+        solution(i + 1) -= factor * solution(i);
+
+        // A row swap moves the next superdiagonal entry two columns right of the pivot.
+        if (swap_rows && i + 2 < n) {
+            second_upper(i) = first_upper(i + 1);
+            first_upper(i + 1) = -factor * second_upper(i);
+        }
     }
+    check_pivot(pivots(n - 1));
 
-    Vector solution(n);
-    solution(n - 1) = modified_rhs(n - 1);
+    for (Eigen::Index i = n - 1; i >= 0; --i) {
+        if (i + 1 < n) {
+            solution(i) -= first_upper(i) * solution(i + 1);
+        }
+        if (i + 2 < n) {
+            solution(i) -= second_upper(i) * solution(i + 2);
+        }
 
-    for (Eigen::Index i = n - 1; i > 0; --i) {
-        solution(i - 1) =
-            modified_rhs(i - 1) -
-            modified_upper(i - 1) * solution(i);
+        solution(i) /= pivots(i);
+        if (!std::isfinite(solution(i))) {
+            throw core::NumericalError(
+                "Tridiagonal solver produced a non-finite solution"
+            );
+        }
     }
 
     return solution;

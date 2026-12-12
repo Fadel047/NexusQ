@@ -4,10 +4,10 @@
 #include <cmath>
 #include <limits>
 #include <random>
-#include <stdexcept>
 
-#include "quant/core/types/numeric.hpp"
-#include "quant/math/random/random_engine_adapter.hpp"
+#include <quant/core/errors/exceptions.hpp>
+#include <quant/core/types/numeric.hpp>
+#include <quant/math/random/random_engine_adapter.hpp>
 
 namespace nexusq::math {
 
@@ -26,7 +26,7 @@ public:
             !std::isfinite(probability_) ||
             probability_ < 0.0 ||
             probability_ > 1.0) {
-            throw std::invalid_argument("Invalid binomial parameters");
+            throw core::InvalidArgumentError("Invalid binomial parameters");
         }
     }
 
