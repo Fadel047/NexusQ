@@ -182,6 +182,7 @@ public:
           type_(type),
           strike_type_(strike_type),
           day_count_(day_count),
+          expiries_(expiries),
           interpolation_(
               checked_strikes(type, strike_type, std::move(strikes)),
               detail::volatility_times(reference_date, expiries, day_count),
@@ -207,6 +208,11 @@ public:
     [[nodiscard]]
     StrikeType strike_type() const noexcept {
         return strike_type_;
+    }
+
+    [[nodiscard]]
+    const std::vector<core::Date>& expiries() const noexcept {
+        return expiries_;
     }
 
     [[nodiscard]]
@@ -272,6 +278,7 @@ private:
     VolatilityType type_;
     StrikeType strike_type_;
     DayCountConvention day_count_;
+    std::vector<core::Date> expiries_;
     math::BilinearInterpolation interpolation_;
 };
 

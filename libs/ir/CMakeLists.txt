@@ -10,3 +10,5 @@ target_include_directories(nexusq_ir
 target_compile_features(nexusq_ir
     INTERFACE cxx_std_20
 )
+
+target_link_libraries(nexusq_ir INTERFACE NexusQ::engines)

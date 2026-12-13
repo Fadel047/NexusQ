@@ -167,6 +167,296 @@ short of the first future fixing. Bumped total variances must remain
 non-decreasing. Greeks require a future expiry. A known payment has exact
 discount sensitivities and consumes no draws.
 
+## Trees and finite differences
+
+Include `<quant/equity/pricers/early_exercise.hpp>`. All three pricers
+accept `EuropeanOption`, `AmericanOption` and `BermudanOption` with a
+non-negative absolute strike and flat lognormal volatility on Actual/365
+Fixed. Exercise pays immediately, per share, in the equity currency.
+
+```cpp
+using namespace nexusq;
+const common::VanillaPayoff put{common::OptionType::Put, 100.0};
+const common::FlatVolatility vol{0.20, common::VolatilityType::Lognormal};
+const equity::AmericanOption american{stock, expiry, put};
+const equity::BermudanOption bermudan{stock, expiry, put, {expiry.add_months(-3)}};
+const auto binomial = equity::binomial_price(american, market, "ois", vol, 1000);
+const auto trinomial = equity::trinomial_price(bermudan, market, "ois", vol, 1000);
+const auto pde = equity::finite_difference_price(american, market, "ois", vol, 1000, 640);
+```
+
+Expiry is always exercisable. A Bermudan schedule contains only earlier
+dates in strictly increasing order. An empty schedule gives a European
+option. Past dates are ignored for an outstanding contract. An American
+option can exercise at every time node including today. Refine the grid
+to approximate continuous exercise.
+
+The requested time steps (default 500) are a positive minimum. The grid
+rounds up to include all remaining Bermudan exercise dates or all American
+cash ex-dates exactly. This can require a daily grid or finer. Fractional
+days use linear interpolation of the adjacent day-count fractions.
+The PDE takes an even number of space intervals (default 400, minimum 4).
+Check convergence by refining both dimensions.
+
+Pass `DividendYield` or `CashDividends` after the grid sizes. The default is
+zero yield. Cash dividends follow the same escrow model as `EquityGbm`.
+Dated exercise uses the ex-dividend spot. American exercise also captures
+the instant before each future detachment, including one at expiry.
+
+### Longstaff–Schwartz Monte Carlo
+
+Include `<quant/equity/pricers/longstaff_schwartz.hpp>`. This pricer uses
+the same contracts, dividend rules, volatility and time grid conventions
+as the trees. The default minimum is 50 steps.
+
+```cpp
+nexusq::math::PseudoRandomGenerator rng{1234};
+const auto estimate = equity::longstaff_schwartz_price(
+    american, market, "ois", vol, rng, 80000, 40000, 50
+);
+```
+
+Here 40,000 training paths determine when to exercise. A separate set of
+80,000 pricing paths estimates the value of that policy. Supply at least
+two pricing paths and three training paths. The standard error measures
+sampling uncertainty conditional on the policy. It excludes errors from
+the regression and exercise grid. Immediate exercise and deterministic
+payments return zero pricing samples.
+
+## Dupire local volatility
+
+Include `<quant/equity/pricers/dupire.hpp>`. Build a snapshot from a
+lognormal implied volatility surface, the funding curve and a continuous
+dividend yield. Rebuild it after market changes. Supply increasing future
+expiries, including each maturity to price, and at least four increasing
+values of k = log(K/F). The source surface can use any supported strike
+axis. Its own extrapolation policy applies when sampling quotes.
+
+```cpp
+const equity::DupireLocalVolatility local{
+    stock, market, "ois", smile, {expiry.add_months(-3), expiry},
+    {-0.4, -0.2, 0.0, 0.2, 0.4}, equity::DividendYield{0.02},
+    nexusq::math::ExtrapolationPolicy::Flat
+};
+const auto sigma = local.through(expiry).back().local_volatility(0.0);
+const auto price = equity::dupire_price(call, local, 1.6, 640, 600);
+```
+
+Each slice covers the interval ending at its expiry. Total implied
+variance w starts at zero. The time derivative uses differences at fixed
+k on the surface day count. Three-point strike differences act on the
+midpoint variance. The [Dupire density factor](https://codebrowser.dev/quantlib/quantlib/ql/termstructures/volatility/equityfx/localvolsurface.cpp.html)
+is `(1 - k w_k / (2w))² - w_k² (1/w + 1/4) / 4 + w_kk / 2`.
+Divide the time derivative by this factor to get local variance.
+At each requested expiry the builder also converts the sampled quotes to
+Black calls in units of the prepaid forward. Their slopes against K/F
+must lie in [−1, 0] and increase weakly, including the segment from K = 0.
+Decreasing total variance and non-positive midpoint density factors are rejected.
+A flat zero-variance stencil gives zero local volatility.
+
+The two outside quotes serve only as derivative inputs. Local variance
+is linear between interior nodes and constant over each time interval.
+The default rejects queries outside those nodes. The example explicitly
+extends the end values. The European PDE uses log-forward coordinates
+from −1.6 to 1.6, 640 space intervals and 600 time steps per slice.
+For a positive strike the domain must contain log(K/F) in its interior.
+Check sensitivity to the domain, mesh and derivative nodes. Bilinear
+implied quotes can have kinks and the sampled checks do not guarantee
+an arbitrage-free continuous surface.
+
+## Heston stochastic variance
+
+Include `<quant/equity/pricers/heston.hpp>`. Both pricers accept a European
+vanilla, use Actual/365 Fixed and take optional dividends last. Cash
+dividends follow the adjusted-forward approximation used by Black–Scholes.
+
+```cpp
+const equity::HestonModel model{
+    .initial_variance = 0.04, .mean_reversion = 2.0,
+    .long_run_variance = 0.04, .vol_of_variance = 0.3, .correlation = -0.7
+};
+const auto price = equity::heston_price(call, market, "ois", model);
+const auto mc = equity::heston_monte_carlo_price(
+    call, market, "ois", model, rng, 40000, 128
+);
+```
+
+Variance follows `dv = κ(θ − v)dt + ξ sqrt(v)dW`. The initial and long-run
+inputs are annualized variances, so 0.04 corresponds to 20% volatility.
+Correlation couples the return and variance shocks. The model allows
+zero mean reversion and does not require the Feller condition.
+
+Near the money Fourier pricing subtracts a Black reference with matching
+expected integrated variance on the contour u − i/2. Beyond three
+reference standard deviations in log strike, the pricer looks for a safe
+exponential tilt to integrate the out-of-the-money premium directly.
+It uses the central contour if the search finds no admissible improvement.
+The damped integral is normalized by the corresponding real moment.
+An unresolved damped integral or failure to converge raises a numerical error.
+The simulation
+uses full truncation Euler for variance and log steps for the stock.
+When ξ is zero both methods use the exact integrated variance. Refine the
+simulation time steps separately from sampling error. The tests include
+a [QuantLib reference case](https://github.com/lballabio/QuantLib/blob/master/test-suite/hestonmodel.cpp)
+and independent inversion of the two exercise probabilities.
+
+### Heston calibration
+
+Include `<quant/equity/calibration/heston.hpp>`. Supply a European
+`common::OptionPriceGrid` of calls or puts, or a lognormal
+`common::VolatilitySurface`. The fit visits the original expiry and strike
+nodes. Strike coordinates use the quoted spot and the dividend-adjusted
+forward at each expiry. Premiums must have positive time value and be in
+the stock currency. Pass the same dividend convention as for pricing.
+Each expiry must satisfy the same discrete call spread and convexity
+checks as Dupire. Calendar checks compare adjacent expiries where the
+same quote column has matching K/F. An ITM premium too close to intrinsic
+to recover its time value reliably is rejected. Prefer OTM quotes or
+implied volatility inputs for very small premiums.
+
+```cpp
+const equity::HestonModel seed{0.04, 1.5, 0.05, 0.3, -0.6};
+const auto fit = equity::calibrate_heston(
+    stock, market, "ois", smile, seed, equity::DividendYield{0.02}
+);
+const auto fitted_price = equity::heston_price(
+    call, market, "ois", fit.model, equity::DividendYield{0.02}
+);
+```
+
+The five-parameter fit requires at least five informative quotes. Start
+with strictly positive variance parameters, mean reversion and volatility
+of variance, and correlation strictly between −1 and 1. The optimizer
+uses log parameters and a hyperbolic tangent for correlation. It fits
+all nodes with equal weight in annualized Black implied volatility. The
+surface day count applies to implied quotes. Premium grids use Actual/365
+Fixed. Heston dynamics always use Actual/365 Fixed.
+
+`fit.residuals` holds model minus observed volatility in expiry-major
+order. `fit.rmse()` uses the same units, so 0.01 is one volatility point.
+`fit.iterations` counts accepted steps. A small `fit.scaled_pivot_ratio`
+signals nearly dependent parameter sensitivities in the transformed
+coordinates. Inspect residuals across the smile
+and compare starting points. Local convergence does not guarantee a
+unique global fit. Pass `math::LeastSquaresSettings` after dividends to
+override the solver settings.
+
+## Local stochastic volatility
+
+Include `<quant/equity/pricers/lsv.hpp>`. An `LsvModel` fits a leverage
+function to a Dupire snapshot for **given** variance and rate parameters.
+Rebuild it after changing those parameters, the smile, rates or dividends.
+Use `{fit.model}` for the variance factors and the model returned by
+[rate calibration](../ir/README.md#caplets-and-calibration) for funding.
+Spot-rate correlations remain separate inputs.
+It uses the original funding curve through the Dupire forwards and discounts.
+The yield is deterministic and continuous. Each Dupire interval rescales
+the local variance onto the Actual/365 Fixed clock of the joint process.
+
+```cpp
+using namespace nexusq;
+const equity::LsvDynamics dynamics{
+    .variances = {{0.02, 2.0, 0.02, 0.10, -0.6}, {0.02, 1.0, 0.02, 0.08, -0.35}},
+    .rates = ir::GaussianHjm{{{0.15, 0.007}}},
+    .spot_rate_correlations = {-0.2}
+};
+math::PseudoRandomGenerator training{921};
+const equity::LsvModel particles{local, dynamics, training, {20000, 32, 16}};
+const equity::LsvModel pde{local, dynamics, equity::LsvPdeSettings{
+    .steps_per_slice = 16, .log_price = {-1.2, 1.2, 160},
+    .variance = {-0.02, 0.14, 32}, .rate = {-0.06, 0.06, 12}
+}};
+math::PseudoRandomGenerator pricing{341};
+const auto estimate = equity::lsv_monte_carlo_price(call, particles, pricing, 50000);
+const auto leverage = pde.through(expiry).back().leverage(0, 0.0);
+```
+
+Use `ir::Lgm1f{0.1, 0.01}` for linear Gaussian Markov rates, or omit
+`rates` and the correlations for deterministic funding. See the
+[rate conventions](../ir/README.md). One or two Heston variances contribute
+additively after full truncation. Their initial sum must be positive.
+Each variance driver has its own correlation with the spot return and an
+independent residual. Rate innovations are mutually independent. Their
+correlations with spot have squared norm at most one. Cross-correlations
+with the variance drivers therefore follow from the shared spot shock.
+Zero-volatility rate factors consume no random draws or grid axes.
+Active factors keep their original correlation indices.
+
+### Calibration
+
+Let X = log(S/F), V be the sum of positive variance factors and p the
+density of X weighted by the path discount relative to the initial curve.
+At each left endpoint, the squared leverage is the rate-adjusted local
+variance divided by the discounted conditional mean of V given X.
+For stochastic funding the adjustment at x is twice the integral up to x
+of the discounted short-rate spread density, divided by p(x). The spread
+is centered using the discounted mean. The same stochastic rate integral
+enters the stock drift and the path discount. See the
+[hybrid calibration equation](https://epubs.siam.org/doi/10.1137/17M1114570).
+
+- **Particles** are sorted by X and split into approximately equal counts
+  with tied levels kept together. The example uses 20,000 paths, 32 bins
+  and 16 steps per slice. Use at least two bins and two paths per requested
+  bin. Conditional estimates use discounted weights. The rate integral
+  uses bin masses and neighboring center spacings.
+- **Forward PDE** uses a [semi-Lagrangian Fokker–Planck scheme](https://epubs.siam.org/doi/10.1137/17M1143022).
+  Opposite shifts along each independent diffusion direction distribute
+  discounted mass to neighboring nodes using multilinear weights.
+  The rate integral and density use the same Gaussian smoothing kernel
+  with bandwidth equal to the larger of the log spacing and one local
+  ATM step deviation. Columns at or below `min_column_mass` are excluded
+  from the fit. Outflow through the boundaries is recorded in
+  `lost_mass()` and exceeding `max_lost_mass` raises a numerical error.
+  Include negative raw variances in the mesh for full truncation.
+
+Both solvers interpolate conditional variance and rate adjustment linearly,
+holding the end estimates flat. The Dupire wing policy still applies to
+the local target. Use sufficient strike coverage or explicitly choose flat
+local variance wings. Construction checks the leverage at the knots of
+the local and fitted variance curves, including the final pricing step.
+A negative adjusted target or a positive target with non-positive fitted
+variance raises a numerical error. Inspect the step and log moneyness in
+the exception and refine the grid or particle representation.
+
+### Pricing and convergence
+
+Use the fitted snapshot for European vanillas, cash and asset digitals,
+or discrete barriers. Expiry and each monitoring date must be future
+Dupire slice endpoints. A touch counts. Rebates are discounted to today
+from expiry on each path. The leverage query above uses the start of the
+last slice and log-forward moneyness zero. Pricing uses independent paths
+on the calibration time grid. Its standard error excludes calibration,
+mesh, boundary and time discretization errors.
+
+Use `lsv_repricing` with an independent generator and one or more target
+premiums discounted to the valuation date, per share in stock currency.
+Choose the same carry and dividend conventions for the model and targets.
+
+```cpp
+const std::vector<equity::LsvRepricingQuote> quotes{
+    {call, equity::dupire_price(call, local, 1.6, 640, 600)}
+};
+math::PseudoRandomGenerator validation{729};
+const auto rows = equity::lsv_repricing(pde, quotes, validation, 100000);
+const auto difference = rows.front().error();
+const auto score = rows.front().standardized_error();
+```
+
+Each row reports expiry, absolute strike, side, target, and Monte Carlo
+estimate in input order. The error is model minus target. Its standardized
+value divides by the pricing standard error and is empty for zero standard
+error. All rows share paths, so their errors are correlated. Include both
+wings and several expiries, and repeat particle calibration with fresh seeds.
+
+The PDE stores two mass arrays. Each has one axis for X, one per stochastic
+variance and one per stochastic rate factor. The default grid uses 160 log
+price intervals. With two stochastic variances and two stochastic rates,
+the buffers alone require about 773 MiB. Prefer particles for the largest
+grids. Check vanilla repricing
+and refine particle counts, bin sizes and time steps. For the PDE refine
+space with time, keeping squared spacing small relative to the time step.
+Small boundary losses alone do not establish convergence.
+
 ## Discretely observed options
 
 The equity `monte_carlo_price` overloads accept `AsianOption`, `LookbackOption`

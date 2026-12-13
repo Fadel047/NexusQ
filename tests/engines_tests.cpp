@@ -1,6 +1,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <utility>
 
 #include <gtest/gtest.h>
@@ -21,6 +22,9 @@
 #include <quant/engines/analytic/greeks.hpp>
 #include <quant/engines/analytic/implied_volatility.hpp>
 #include <quant/engines/analytic/vanilla.hpp>
+#include <quant/engines/lognormal/exercise_grid.hpp>
+#include <quant/engines/lognormal/finite_difference.hpp>
+#include <quant/engines/lognormal/tree.hpp>
 #include <quant/engines/monte_carlo/monte_carlo.hpp>
 #include <quant/math/integration/gauss_legendre.hpp>
 #include <quant/math/random/distributions/normal_distribution.hpp>
@@ -40,6 +44,50 @@ const VanillaPayoff call{OptionType::Call, 100.0};
 const VanillaPayoff put{OptionType::Put, 100.0};
 
 } // namespace
+
+TEST(LognormalGridTest, OneStepTreesMatchRiskNeutralReplication) {
+    const LognormalExerciseGrid grid{0.2, {std::nullopt, DiscountedExercise{100.0, -100.0}}};
+    const auto u = std::exp(0.2);
+    const auto probability = (1.0 - 1.0 / u) / (u - 1.0 / u);
+    EXPECT_NEAR(binomial_price(grid), probability * 100.0 * (u - 1.0), 2e-14);
+
+    const auto half = std::exp(0.2 / std::sqrt(2.0));
+    const auto p = (1.0 - 1.0 / half) / (half - 1.0 / half);
+    EXPECT_NEAR(trinomial_price(grid), p * p * 100.0 * (half * half - 1.0), 2e-14);
+}
+
+TEST(LognormalGridTest, ConvergesToBlackAtTheForwardStrike) {
+    const auto exact = black76_price(call, 100.0, 0.2, 1.0, 1.0);
+    const auto grid = [](Size steps) {
+        LognormalExerciseGrid result{0.2, {}};
+        result.exercise.resize(steps + 1);
+        result.exercise.back() = DiscountedExercise{100.0, -100.0};
+        return result;
+    };
+    const auto coarse = grid(50);
+    const auto fine = grid(1000);
+    for (const auto tree : {binomial_price, trinomial_price}) {
+        const auto price = tree(fine);
+        EXPECT_LT(std::abs(price - exact), std::abs(tree(coarse) - exact));
+        EXPECT_NEAR(price, exact, 0.0021);
+    }
+    const auto price = finite_difference_price(fine, 640);
+    EXPECT_LT(std::abs(price - exact), std::abs(finite_difference_price(coarse, 120) - exact));
+    EXPECT_NEAR(price, exact, 0.001);
+}
+
+TEST(LognormalGridTest, RejectsInvalidMeshesAndOverflow) {
+    LognormalExerciseGrid grid{0.2, {std::nullopt, std::nullopt}};
+    EXPECT_THROW(static_cast<void>(binomial_price(grid)), InvalidArgumentError);
+    grid.exercise.back() = DiscountedExercise{100.0, -100.0};
+    EXPECT_THROW(static_cast<void>(finite_difference_price(grid, 3)), InvalidArgumentError);
+    EXPECT_THROW(static_cast<void>(finite_difference_price(grid, 101)), InvalidArgumentError);
+    grid.total_deviation = constants::quiet_nan;
+    EXPECT_THROW(static_cast<void>(trinomial_price(grid)), InvalidArgumentError);
+    grid.total_deviation = 1000.0;
+    EXPECT_THROW(static_cast<void>(binomial_price(grid)), NumericalError);
+    EXPECT_THROW(static_cast<void>(finite_difference_price(grid)), NumericalError);
+}
 
 TEST(VanillaGreeksTest, MatchesCentralPriceDifferencesForBothModelsAndSides) {
     constexpr Real t = 1.25;

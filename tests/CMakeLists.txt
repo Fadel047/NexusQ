@@ -48,7 +48,7 @@ gtest_discover_tests(nexusq_core_tests)
 
 # Math tests
 
-add_executable(nexusq_math_tests math_tests.cpp)
+add_executable(nexusq_math_tests math_tests.cpp least_squares_tests.cpp)
 
 target_link_libraries(nexusq_math_tests
     PRIVATE
@@ -88,7 +88,9 @@ gtest_discover_tests(nexusq_engines_tests)
 
 # Equity tests
 
-add_executable(nexusq_equity_tests equity_tests.cpp)
+add_executable(nexusq_equity_tests
+    equity_tests.cpp equity_model_tests.cpp lsv_tests.cpp heston_calibration_tests.cpp
+)
 
 target_link_libraries(nexusq_equity_tests
     PRIVATE
@@ -97,3 +99,9 @@ target_link_libraries(nexusq_equity_tests
 )
 
 gtest_discover_tests(nexusq_equity_tests)
+
+# Interest rate tests
+
+add_executable(nexusq_ir_tests ir_tests.cpp)
+target_link_libraries(nexusq_ir_tests PRIVATE NexusQ::ir GTest::gtest_main)
+gtest_discover_tests(nexusq_ir_tests)

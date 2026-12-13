@@ -24,6 +24,7 @@
 #include <quant/equity/instruments/lookback_option.hpp>
 #include <quant/equity/models/gbm.hpp>
 #include <quant/equity/pricers/black_scholes.hpp>
+#include <quant/equity/pricers/detail/barrier_condition.hpp>
 #include <quant/equity/pricers/forward.hpp>
 #include <quant/math/random/antithetic_normal_sampler.hpp>
 #include <quant/math/random/distributions/normal_distribution.hpp>
@@ -314,21 +315,7 @@ struct MonteCarloContract {
 
     [[nodiscard]]
     auto evaluate(const BarrierOption& option) const {
-        if (option.payoff.strike() < 0.0 || !core::is_finite(option.barrier) ||
-            option.barrier <= 0.0 || !core::is_finite(option.rebate) || option.rebate < 0.0) {
-            throw core::InvalidArgumentError("Invalid barrier, rebate or equity strike");
-        }
-        using enum BarrierType;
-        const auto type = option.type;
-        if (type != UpAndIn && type != UpAndOut && type != DownAndIn && type != DownAndOut) {
-            throw core::InvalidArgumentError("Invalid barrier type");
-        }
-        const bool up = type == UpAndIn || type == UpAndOut;
-        const bool knock_in = type == UpAndIn || type == DownAndIn;
-        const auto hit = [&](core::Real price) {
-            return up ? price >= option.barrier : price <= option.barrier;
-        };
-
+        const auto hit = barrier_condition(option);
         const auto& dates = option.monitoring_dates;
         const auto known = validate_observations(
             dates, option.expiry, option.underlying, market, discount_curve_id
@@ -337,7 +324,7 @@ struct MonteCarloContract {
             return hit(observed_price(option.underlying, date, market));
         });
         if (touched || known == dates.size()) {
-            if (touched != knock_in) {
+            if (touched != hit.knock_in) {
                 return run.known(
                     option.rebate, market.discount_curve(discount_curve_id).discount_factor(option.expiry)
                 );
@@ -357,7 +344,7 @@ struct MonteCarloContract {
         );
         const auto payment = [&](std::span<const core::Real> path) {
             const bool triggered = std::ranges::any_of(path.first(monitored), hit);
-            return triggered == knock_in ? option.payoff(path.back()) : option.rebate;
+            return triggered == hit.knock_in ? option.payoff(path.back()) : option.rebate;
         };
         return run(future, grid, payment);
     }

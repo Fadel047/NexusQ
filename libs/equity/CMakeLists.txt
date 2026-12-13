@@ -14,4 +14,5 @@ target_compile_features(nexusq_equity
 target_link_libraries(nexusq_equity
     INTERFACE
         NexusQ::engines
+        NexusQ::ir
 )

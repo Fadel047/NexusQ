@@ -80,6 +80,49 @@ Use the vanilla pricing arguments with a `CashOrNothingPayoff` or an
 equal to the strike, both calls and puts pay zero. A Bachelier asset
 digital can have a negative value.
 
+## Lognormal trees and finite differences
+
+Include `<quant/engines/lognormal/tree.hpp>` or
+`<quant/engines/lognormal/finite_difference.hpp>`. The three engines take
+a `LognormalExerciseGrid` with total standard deviation and one optional
+discounted exercise payoff per node in time, including today and expiry.
+The last payoff is mandatory. Each interval carries equal variance.
+
+For a risky price divided by its forward, Y, the exercise value is
+`max(slope * Y + intercept, 0)`. For example a European call has terminal
+coefficients `{D(T) * F(T), -D(T) * K}`. All values are already discounted
+to today. Rollback compares the conditional expectation with exercise
+where allowed. With zero variance the largest discounted payoff wins.
+
+- `binomial_price(grid)` uses reciprocal jumps and probabilities that keep
+  the conditional mean of Y unchanged.
+- `trinomial_price(grid)` combines two such half steps per interval.
+  Both recombining trees use linear storage and quadratic time.
+- `finite_difference_price(grid, space_steps)` solves the backward pricing
+  equation in log Y using the tridiagonal solver from `math`. The mesh
+  spans eight standard deviations plus half the total variance on each
+  side. Discounted boundary values stay fixed between exercise dates.
+  The scheme uses Crank–Nicolson when the variance per step is at most
+  twice the squared log spacing. Otherwise it increases the implicit
+  weight to keep the explicit stencil non-negative. Work scales with the
+  product of time and space steps.
+
+### Longstaff–Schwartz
+
+Include `<quant/engines/monte_carlo/longstaff_schwartz.hpp>` and call
+`longstaff_schwartz_price(grid, generator, samples, training_samples)`.
+The grid is the same as for trees. Simulation visits only eligible dates.
+By convexity, waiting is at least as valuable when the terminal affine
+payoff dominates the earlier one at every positive relative price.
+The engine skips training at these dates.
+
+Each remaining regression fits discounted future cash flows on the
+in-the-money paths using a constant, Y − 1 and its square. Rank-deficient
+fits use the sample mean. An empty fit defers exercise. The initial
+decision compares intrinsic value to the training estimate. The fitted
+policy is then evaluated on fresh paths. Training storage scales with
+training paths times exercise dates. Pricing streams one path at a time.
+
 ## Monte Carlo
 
 Include `<quant/engines/monte_carlo/monte_carlo.hpp>`. Supply a sampler

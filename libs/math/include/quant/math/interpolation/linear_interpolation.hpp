@@ -89,6 +89,11 @@ public:
         return x_.size();
     }
 
+    [[nodiscard]]
+    const std::vector<core::Real>& x_coordinates() const noexcept {
+        return x_;
+    }
+
 private:
     [[nodiscard]]
     core::Real interpolate_segment(

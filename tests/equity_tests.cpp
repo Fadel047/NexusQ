@@ -1,3 +1,4 @@
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -21,18 +22,22 @@
 #include <quant/engines/monte_carlo/monte_carlo.hpp>
 #include <quant/equity/instruments/asian_option.hpp>
 #include <quant/equity/instruments/barrier_option.hpp>
+#include <quant/equity/instruments/early_exercise_option.hpp>
 #include <quant/equity/instruments/equity.hpp>
 #include <quant/equity/instruments/equity_forward.hpp>
 #include <quant/equity/instruments/european_option.hpp>
 #include <quant/equity/instruments/lookback_option.hpp>
 #include <quant/equity/models/gbm.hpp>
 #include <quant/equity/pricers/black_scholes.hpp>
+#include <quant/equity/pricers/early_exercise.hpp>
 #include <quant/equity/pricers/forward.hpp>
 #include <quant/equity/pricers/greeks.hpp>
 #include <quant/equity/pricers/monte_carlo.hpp>
 #include <quant/equity/pricers/monte_carlo_greeks.hpp>
+#include <quant/math/integration/gauss_legendre.hpp>
 #include <quant/math/random/distributions/normal_distribution.hpp>
 #include <quant/math/random/pseudo_random_generator.hpp>
+#include <quant/math/solvers/bisection.hpp>
 
 using namespace nexusq::common;
 using namespace nexusq::core;
@@ -57,7 +62,158 @@ MarketData make_market(Real discount = 0.95, Real spot = 100.0) {
     return market;
 }
 
+template <VanillaOption Option>
+std::array<Real, 3> grid_prices(
+    const Option& option,
+    const MarketData& market,
+    FlatVolatility vol = flat,
+    const Dividends& dividends = DividendYield{},
+    Size steps = 1095
+) {
+    return {
+        binomial_price(option, market, "ois", vol, steps, dividends),
+        trinomial_price(option, market, "ois", vol, steps, dividends),
+        finite_difference_price(option, market, "ois", vol, steps, 640, dividends)
+    };
+}
+
 } // namespace
+
+TEST(EarlyExerciseTest, MatchesEuropeanPricesWithYieldAndNegativeRates) {
+    const auto market = make_market(1.02);
+    const DividendYield yield{0.03, DayCountConvention::Actual360};
+    for (const auto& option : {call, put}) {
+        const auto exact = black_scholes_price(option, market, "ois", flat, yield);
+        for (const auto price : grid_prices(option, market, flat, yield)) {
+            EXPECT_NEAR(price, exact, 0.003);
+        }
+    }
+}
+
+TEST(EarlyExerciseTest, AmericanCallWithoutDividendsHasNoEarlyExercisePremium) {
+    const auto market = make_market();
+    const AmericanOption american{stock, expiry, call.payoff};
+    const auto exact = black_scholes_price(call, market, "ois", flat);
+    for (const auto price : grid_prices(american, market)) {
+        EXPECT_NEAR(price, exact, 0.003);
+    }
+}
+
+TEST(EarlyExerciseTest, ValuesBermudanPutAgainstConditionalBlackAndAmericanBounds) {
+    const auto market = make_market(std::exp(-0.05));
+    const auto first = today.add_days(151);
+    const BermudanOption bermudan{stock, expiry, put.payoff, {today.add_days(-1), first}};
+    const AmericanOption american{stock, expiry, put.payoff};
+    const auto european = black_scholes_price(put, market, "ois", flat);
+    // Integrate the exercise premium at the only remaining early decision date.
+    const auto t = 151.0 / 365.0;
+    const auto discount = std::exp(-0.05 * (1.0 - t));
+    const auto advantage = [&](Real z) {
+        const auto spot = 100.0 * std::exp(0.03 * t + 0.2 * std::sqrt(t) * z);
+        return put.payoff(spot) - nexusq::engines::black76_price(
+            put.payoff, spot / discount, 0.2, 1.0 - t, discount
+        );
+    };
+    const auto boundary = nexusq::math::bisection(advantage, -10.0, 0.0);
+    const auto expected = european + std::exp(-0.05 * t) * nexusq::math::gauss_legendre(
+        [&](Real z) { return advantage(z) * std::exp(-0.5 * z * z) / std::sqrt(2.0 * constants::pi); },
+        -10.0, boundary, 64
+    );
+    const auto dated = grid_prices(bermudan, market);
+    const auto continuous = grid_prices(american, market);
+    for (Size i = 0; i < dated.size(); ++i) {
+        EXPECT_NEAR(dated[i], expected, 0.003);
+        EXPECT_GT(dated[i], european);
+        EXPECT_GT(continuous[i], dated[i]);
+        EXPECT_NEAR(continuous[i], continuous.front(), 0.003);
+    }
+}
+
+TEST(EarlyExerciseTest, UsesExactExerciseDatesAndIntermediateDiscountsAtZeroVolatility) {
+    const auto first = today.add_days(137);
+    MarketData market{today};
+    market.add_spot(stock.spot_id, 90.0);
+    market.add_discount_curve("ois", Currency::EUR, {today, {first, expiry}, {1.1, 0.98}});
+    const BermudanOption option{stock, expiry, put.payoff, {first}};
+    constexpr FlatVolatility zero{0.0, VolatilityType::Lognormal};
+    for (const auto price : grid_prices(option, market, zero, DividendYield{}, 2)) {
+        EXPECT_NEAR(price, 20.0, 3e-14);
+    }
+}
+
+TEST(EarlyExerciseTest, DistinguishesExerciseBeforeAndAfterCashDetachment) {
+    auto market = make_market(0.95);
+    const auto ex = today.add_days(91);
+    market.add_dividend_schedule("cash", DividendSchedule{Currency::EUR, {
+        {today, today, 12.0}, {ex, later, 7.0}, {ex, later, 3.0}
+    }});
+    const CashDividends cash{"cash"};
+    const VanillaPayoff payoff{OptionType::Call, 80.0};
+    const AmericanOption american{stock, expiry, payoff};
+    const BermudanOption bermudan{stock, expiry, payoff, {ex}};
+    constexpr FlatVolatility zero{0.0, VolatilityType::Lognormal};
+    for (const auto price : grid_prices(american, market, zero, cash, 10)) {
+        EXPECT_NEAR(price, 100.0 - 80.0 * std::pow(0.95, 91.0 / 365.0), 3e-14);
+    }
+    for (const auto price : grid_prices(bermudan, market, zero, cash, 10)) {
+        EXPECT_NEAR(price, 100.0 - 10.0 * 0.90 - 80.0 * 0.95, 3e-14);
+    }
+    const auto exact = black_scholes_price(put, market, "ois", flat, cash);
+    for (const auto price : grid_prices(put, market, flat, cash)) {
+        EXPECT_NEAR(price, exact, 0.003);
+    }
+}
+
+TEST(EarlyExerciseTest, AmericanCallCanCaptureDividendDetachingAtExpiry) {
+    auto market = make_market();
+    market.add_dividend_schedule("cash", DividendSchedule{Currency::EUR, {
+        {expiry, later, 10.0}
+    }});
+    // Before detachment the stock includes the remaining receivable. With
+    // positive rates, exercise any earlier sacrifices interest on the strike.
+    const auto discount = 0.95;
+    const auto pv = 10.0 * 0.90;
+    const VanillaPayoff adjusted{OptionType::Call, 100.0 - pv / discount};
+    const auto expected = nexusq::engines::black76_price(
+        adjusted, (100.0 - pv) / discount, 0.2, 1.0, discount
+    );
+    const AmericanOption american{stock, expiry, call.payoff};
+    for (const auto price : grid_prices(american, market, flat, CashDividends{"cash"})) {
+        EXPECT_NEAR(price, expected, 0.003);
+    }
+}
+
+TEST(EarlyExerciseTest, SupportsExpiryImmediateExerciseAndZeroStrike) {
+    const auto market = make_market(0.95, 60.0);
+    for (const auto price : grid_prices(AmericanOption{stock, today, put.payoff}, market)) {
+        EXPECT_DOUBLE_EQ(price, 40.0);
+    }
+    const BermudanOption immediate{stock, expiry, put.payoff, {today}};
+    for (const auto price : grid_prices(immediate, market)) {
+        EXPECT_DOUBLE_EQ(price, 40.0);
+    }
+    const EuropeanOption zero_strike{stock, expiry, {OptionType::Call, 0.0}};
+    for (const auto price : grid_prices(zero_strike, market)) {
+        EXPECT_NEAR(price, 60.0, 1e-10);
+    }
+}
+
+TEST(EarlyExerciseTest, RejectsInvalidContractsAndModelInputs) {
+    const auto market = make_market();
+    const auto first = today.add_days(30);
+    for (const auto& dates : std::vector<std::vector<Date>>{
+             {first, first}, {first, today}, {expiry}, {later}}) {
+        EXPECT_THROW(grid_prices(BermudanOption{stock, expiry, put.payoff, dates}, market),
+                     InvalidArgumentError);
+    }
+    EXPECT_THROW(grid_prices(AmericanOption{stock, today.add_days(-1), put.payoff}, market),
+                 InvalidArgumentError);
+    EXPECT_THROW(grid_prices(AmericanOption{stock, expiry, {OptionType::Call, -1.0}}, market),
+                 InvalidArgumentError);
+    EXPECT_THROW(grid_prices(call, market, {0.2, VolatilityType::Normal}), InvalidArgumentError);
+    EXPECT_THROW(grid_prices(call, market, {-0.2, VolatilityType::Lognormal}), InvalidArgumentError);
+    EXPECT_THROW(grid_prices(call, market, flat, DividendYield{}, 0), InvalidArgumentError);
+}
 
 TEST(EquityForwardTest, UsesFundingAndIndependentDividendDayCount) {
     const auto market = make_market(1.02);
