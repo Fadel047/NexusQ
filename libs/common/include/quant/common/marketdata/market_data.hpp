@@ -7,24 +7,15 @@
 #include <utility>
 
 #include <quant/common/curves/discount_curve.hpp>
+#include <quant/common/marketdata/dividend_schedule.hpp>
+#include <quant/common/marketdata/option_price_grid.hpp>
+#include <quant/common/marketdata/volatility.hpp>
 #include <quant/core/errors/exceptions.hpp>
 #include <quant/core/types/currency.hpp>
 #include <quant/core/types/date.hpp>
 #include <quant/core/types/numeric.hpp>
 
 namespace nexusq::common {
-
-enum class VolatilityType {
-    Lognormal,
-    Normal
-};
-
-struct FlatVolatility {
-    // Per square root of a year, in decimal returns for lognormal volatility
-    // or in underlying quote units for normal volatility.
-    core::Real value;
-    VolatilityType type;
-};
 
 // Identifiers are unique within each category. Fixings are keyed by
 // series identifier and date, up to and including the reference date.
@@ -118,16 +109,8 @@ public:
         core::Real value,
         VolatilityType type = VolatilityType::Lognormal
     ) {
-        if (!core::is_finite(value) || value < 0.0) {
-            throw core::InvalidArgumentError(
-                "Volatility must be finite and non-negative"
-            );
-        }
-
-        if (type != VolatilityType::Lognormal &&
-            type != VolatilityType::Normal) {
-            throw core::InvalidArgumentError("Invalid volatility type");
-        }
+        detail::validate_volatility(value);
+        detail::validate_volatility_type(type);
 
         insert_unique(
             flat_volatilities_,
@@ -144,6 +127,65 @@ public:
     [[nodiscard]]
     bool has_flat_volatility(std::string_view id) const {
         return flat_volatilities_.contains(id);
+    }
+
+    void add_dividend_schedule(std::string_view id, DividendSchedule schedule) {
+        insert_unique(dividend_schedules_, id, std::move(schedule));
+    }
+
+    [[nodiscard]]
+    const DividendSchedule& dividend_schedule(std::string_view id) const {
+        return lookup(dividend_schedules_, id, "dividend schedule");
+    }
+
+    [[nodiscard]]
+    bool has_dividend_schedule(std::string_view id) const {
+        return dividend_schedules_.contains(id);
+    }
+
+    void add_option_price_grid(std::string_view id, OptionPriceGrid grid) {
+        validate_reference_date(grid.reference_date());
+        insert_unique(option_price_grids_, id, std::move(grid));
+    }
+
+    [[nodiscard]]
+    const OptionPriceGrid& option_price_grid(std::string_view id) const {
+        return lookup(option_price_grids_, id, "option price grid");
+    }
+
+    [[nodiscard]]
+    bool has_option_price_grid(std::string_view id) const {
+        return option_price_grids_.contains(id);
+    }
+
+    void add_volatility_curve(std::string_view id, VolatilityCurve curve) {
+        validate_reference_date(curve.reference_date());
+        insert_unique(volatility_curves_, id, std::move(curve));
+    }
+
+    [[nodiscard]]
+    const VolatilityCurve& volatility_curve(std::string_view id) const {
+        return lookup(volatility_curves_, id, "volatility curve");
+    }
+
+    [[nodiscard]]
+    bool has_volatility_curve(std::string_view id) const {
+        return volatility_curves_.contains(id);
+    }
+
+    void add_volatility_surface(std::string_view id, VolatilitySurface surface) {
+        validate_reference_date(surface.reference_date());
+        insert_unique(volatility_surfaces_, id, std::move(surface));
+    }
+
+    [[nodiscard]]
+    const VolatilitySurface& volatility_surface(std::string_view id) const {
+        return lookup(volatility_surfaces_, id, "volatility surface");
+    }
+
+    [[nodiscard]]
+    bool has_volatility_surface(std::string_view id) const {
+        return volatility_surfaces_.contains(id);
     }
 
     void add_fixing(
@@ -247,6 +289,14 @@ private:
         return it->second;
     }
 
+    void validate_reference_date(const core::Date& date) const {
+        if (date != reference_date_) {
+            throw core::InvalidArgumentError(
+                "Reference date must match market data reference date"
+            );
+        }
+    }
+
     void add_curve(
         CurveRegistry& registry,
         std::string_view id,
@@ -255,11 +305,7 @@ private:
     ) {
         static_cast<void>(core::currency_code(currency));
 
-        if (curve.reference_date() != reference_date_) {
-            throw core::InvalidArgumentError(
-                "Curve reference date must match market data reference date"
-            );
-        }
+        validate_reference_date(curve.reference_date());
 
         insert_unique(
             registry,
@@ -273,6 +319,10 @@ private:
     CurveRegistry forward_curves_;
     Registry<core::Real> spots_;
     Registry<FlatVolatility> flat_volatilities_;
+    Registry<DividendSchedule> dividend_schedules_;
+    Registry<OptionPriceGrid> option_price_grids_;
+    Registry<VolatilityCurve> volatility_curves_;
+    Registry<VolatilitySurface> volatility_surfaces_;
     Registry<FixingSeries> fixings_;
 };
 

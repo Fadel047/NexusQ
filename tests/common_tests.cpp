@@ -1,6 +1,9 @@
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -8,6 +11,10 @@
 #include <quant/common/day_count/day_count.hpp>
 #include <quant/common/curves/discount_curve.hpp>
 #include <quant/common/curves/curve_bootstrap.hpp>
+#include <quant/common/marketdata/dividend_schedule.hpp>
+#include <quant/common/marketdata/strike.hpp>
+#include <quant/common/marketdata/option_price_grid.hpp>
+#include <quant/common/marketdata/volatility.hpp>
 #include <quant/common/marketdata/market_data.hpp>
 #include <quant/common/cashflows/discounting.hpp>
 #include <quant/common/payoffs/vanilla_payoff.hpp>
@@ -934,6 +941,422 @@ TEST(DiscountingTest, RejectsInvalidReferenceDatePolicy) {
 }
 
 // Market data and discounting tests
+
+TEST(DividendScheduleTest, KeepsSeparateEventsAndPaymentDates) {
+    const auto payment = one_year.add_days(10);
+    const DividendSchedule schedule{Currency::EUR, {
+        {one_year, payment, 0.75},
+        {one_year, one_year, 0.25},
+        {two_years, two_years, 1.10}
+    }};
+
+    EXPECT_EQ(schedule.currency(), Currency::EUR);
+    const auto& dividends = schedule.dividends();
+    ASSERT_EQ(dividends.size(), 3u);
+    EXPECT_EQ(dividends[0].ex_date, one_year);
+    EXPECT_EQ(dividends[0].payment_date, payment);
+    EXPECT_DOUBLE_EQ(dividends[1].amount, 0.25);
+    EXPECT_EQ(dividends[2].ex_date, two_years);
+    EXPECT_TRUE(DividendSchedule{Currency::USD}.dividends().empty());
+}
+
+TEST(DividendScheduleTest, RejectsInvalidEvents) {
+    EXPECT_THROW(DividendSchedule(static_cast<Currency>(99)), InvalidArgumentError);
+    EXPECT_THROW(DividendSchedule(Currency::EUR, {
+        {two_years, two_years, 1.0}, {one_year, one_year, 1.0}
+    }), InvalidArgumentError);
+    EXPECT_THROW(DividendSchedule(Currency::EUR, {
+        {two_years, one_year, 1.0}
+    }), InvalidArgumentError);
+    for (const auto amount : {-1.0, constants::quiet_nan, constants::infinity}) {
+        EXPECT_THROW(DividendSchedule(Currency::EUR, {
+            {one_year, two_years, amount}
+        }), InvalidArgumentError);
+    }
+}
+
+TEST(StrikeTest, ParsesCodesAndAliases) {
+    EXPECT_EQ(strike_type_from_code("ABS"), StrikeType::Absolute);
+    EXPECT_EQ(strike_type_from_code("absolute"), StrikeType::Absolute);
+    EXPECT_EQ(strike_type_from_code("MN"), StrikeType::Moneyness);
+    EXPECT_EQ(strike_type_from_code("MN FWD"), StrikeType::ForwardMoneyness);
+    EXPECT_EQ(strike_type_from_code("log_mn"), StrikeType::LogMoneyness);
+    EXPECT_EQ(strike_type_from_code("LOG"), StrikeType::LogForwardMoneyness);
+    EXPECT_EQ(strike_type_from_code("log-mn-fwd"), StrikeType::LogForwardMoneyness);
+    EXPECT_THROW(static_cast<void>(strike_type_from_code("delta")), InvalidArgumentError);
+}
+
+TEST(StrikeTest, ConvertsEveryPairOfConventions) {
+    const StrikeContext context{.spot = 100.0, .forward = 125.0};
+    const std::pair<StrikeType, Real> coordinates[] = {
+        {StrikeType::Absolute, 110.0},
+        {StrikeType::Moneyness, 1.10},
+        {StrikeType::ForwardMoneyness, 0.88},
+        {StrikeType::LogMoneyness, std::log(1.10)},
+        {StrikeType::LogForwardMoneyness, std::log(0.88)}
+    };
+
+    for (const auto& [from, value] : coordinates) {
+        for (const auto& [to, expected] : coordinates) {
+            EXPECT_NEAR(
+                convert_strike(value, from, to, context), expected,
+                8.0 * constants::machine_epsilon * std::max(1.0, std::abs(expected))
+            );
+        }
+    }
+}
+
+TEST(StrikeTest, RequiresOnlyTheReferencesUsed) {
+    using enum StrikeType;
+    EXPECT_DOUBLE_EQ(convert_strike(-5.0, Absolute, Absolute), -5.0);
+    EXPECT_DOUBLE_EQ(convert_strike(1.0, Moneyness, LogMoneyness), 0.0);
+    EXPECT_DOUBLE_EQ(convert_strike(0.0, LogForwardMoneyness, ForwardMoneyness), 1.0);
+    EXPECT_DOUBLE_EQ(convert_strike(0.0, LogMoneyness, Absolute, {.spot = 90.0}), 90.0);
+    EXPECT_DOUBLE_EQ(convert_strike(120.0, Absolute, ForwardMoneyness, {.forward = 120.0}), 1.0);
+
+    EXPECT_THROW(
+        static_cast<void>(convert_strike(1.0, Moneyness, ForwardMoneyness, {.spot = 90.0})),
+        InvalidArgumentError
+    );
+    EXPECT_THROW(
+        static_cast<void>(convert_strike(1.0, Absolute, Moneyness)),
+        InvalidArgumentError
+    );
+}
+
+TEST(StrikeTest, RejectsInvalidInputsAndUnrepresentableOutputs) {
+    using enum StrikeType;
+    for (const auto bad : {0.0, -1.0, constants::infinity, constants::quiet_nan}) {
+        EXPECT_THROW(
+            static_cast<void>(convert_strike(10.0, Absolute, Moneyness, {.spot = bad})),
+            InvalidArgumentError
+        );
+        EXPECT_THROW(
+            static_cast<void>(convert_strike(bad, Absolute, LogForwardMoneyness, {.forward = 10.0})),
+            InvalidArgumentError
+        );
+        EXPECT_THROW(
+            static_cast<void>(convert_strike(bad, Moneyness, LogMoneyness)),
+            InvalidArgumentError
+        );
+    }
+    EXPECT_THROW(
+        static_cast<void>(convert_strike(1.0, Absolute, static_cast<StrikeType>(99))),
+        InvalidArgumentError
+    );
+    EXPECT_THROW(
+        static_cast<void>(convert_strike(1000.0, LogMoneyness, Moneyness)), NumericalError
+    );
+    EXPECT_THROW(
+        static_cast<void>(convert_strike(-1000.0, LogMoneyness, Moneyness)), NumericalError
+    );
+}
+
+TEST(StrikeTest, AvoidsOverflowInIntermediateRatiosAndAbsoluteStrikes) {
+    using enum StrikeType;
+    EXPECT_DOUBLE_EQ(
+        convert_strike(1e300, Absolute, LogMoneyness, {.spot = 1e-300}),
+        600.0 * std::log(10.0)
+    );
+    EXPECT_DOUBLE_EQ(
+        convert_strike(1000.0, LogMoneyness, LogForwardMoneyness, {100.0, 125.0}),
+        1000.0 + std::log(0.8)
+    );
+    EXPECT_DOUBLE_EQ(
+        convert_strike(2.0, Moneyness, ForwardMoneyness, {1e308, 1e308}), 2.0
+    );
+    // The ratio is subnormal, but the absolute strike is representable.
+    const auto strike = convert_strike(-740.0, LogMoneyness, Absolute, {.spot = 1e300});
+    EXPECT_NEAR(std::log(strike) - std::log(1e300), -740.0, 2e-13);
+}
+
+TEST(OptionPriceGridTest, ConvertsBeforeLookingUpOnlyObservedStrikes) {
+    using enum StrikeType;
+    const OptionPriceGrid grid{
+        reference, Currency::EUR, OptionType::Call,
+        {one_year, two_years}, {0.9, 1.0}, {{12.0, 6.0}, {15.0, 9.0}},
+        ForwardMoneyness
+    };
+
+    EXPECT_EQ(grid.strike_type(), ForwardMoneyness);
+    EXPECT_DOUBLE_EQ(grid.price(one_year, 90.0, Absolute, {.forward = 100.0}), 12.0);
+    EXPECT_DOUBLE_EQ(grid.price(two_years, 90.0, Absolute, {.forward = 90.0}), 9.0);
+    EXPECT_DOUBLE_EQ(grid.price(one_year, 0.0, LogForwardMoneyness), 6.0);
+    EXPECT_THROW(
+        static_cast<void>(grid.price(one_year, 95.0, Absolute, {.forward = 100.0})),
+        InvalidArgumentError
+    );
+    EXPECT_THROW(OptionPriceGrid(
+        reference, Currency::EUR, OptionType::Call, {one_year}, {0.0}, {{1.0}}, Moneyness
+    ), InvalidArgumentError);
+}
+
+TEST(VolatilitySurfaceTest, InterpolatesInTheQuotedLogCoordinate) {
+    using enum StrikeType;
+    const VolatilitySurface surface{
+        reference, {one_year, two_years}, {std::log(0.5), std::log(2.0)},
+        {{0.20, 0.30}, {0.30, 0.40}}, VolatilityType::Lognormal, LogForwardMoneyness
+    };
+
+    EXPECT_EQ(surface.strike_type(), LogForwardMoneyness);
+    EXPECT_DOUBLE_EQ(surface.strikes().front(), std::log(0.5));
+    EXPECT_DOUBLE_EQ(surface.volatility(one_year, 0.0), 0.25);
+    EXPECT_DOUBLE_EQ(surface.volatility(one_year, 120.0, Absolute, {.forward = 120.0}), 0.25);
+    EXPECT_DOUBLE_EQ(surface.volatility(two_years, 1.2, Moneyness, {100.0, 120.0}), 0.35);
+    EXPECT_DOUBLE_EQ(surface.volatility(one_year, 0.5, ForwardMoneyness), 0.20);
+    EXPECT_THROW(
+        static_cast<void>(surface.volatility(one_year, 120.0, Absolute)), InvalidArgumentError
+    );
+    EXPECT_THROW(VolatilitySurface(
+        reference, {one_year, two_years}, {-1.0, 1.0}, {{0.1, 0.2}, {0.2, 0.3}},
+        VolatilityType::Lognormal, ForwardMoneyness
+    ), InvalidArgumentError);
+}
+
+TEST(StrikeTest, AllowsConversionRoundoffOnlyOnConvertedQueries) {
+    const OptionPriceGrid grid{
+        reference, Currency::USD, OptionType::Put, {one_year}, {110.0}, {{12.0}}
+    };
+    const VolatilitySurface surface{
+        reference, {one_year, two_years}, {100.0, 110.0},
+        {{0.1, 0.2}, {0.2, 0.3}}, VolatilityType::Lognormal
+    };
+    const StrikeContext context{.spot = 100.0};
+
+    EXPECT_EQ(grid.strike_type(), StrikeType::Absolute);
+    EXPECT_EQ(surface.strike_type(), StrikeType::Absolute);
+    EXPECT_DOUBLE_EQ(grid.price(one_year, 1.1, StrikeType::Moneyness, context), 12.0);
+    EXPECT_DOUBLE_EQ(surface.volatility(one_year, 1.1, StrikeType::Moneyness, context), 0.2);
+    EXPECT_THROW(
+        static_cast<void>(grid.price(one_year, std::nextafter(110.0, 111.0))),
+        InvalidArgumentError
+    );
+    EXPECT_THROW(
+        static_cast<void>(surface.volatility(one_year, 1.1001, StrikeType::Moneyness, context)),
+        InvalidArgumentError
+    );
+}
+
+TEST(OptionPriceGridTest, RejectsAmbiguousConvertedQuotes) {
+    const OptionPriceGrid grid{
+        reference, Currency::USD, OptionType::Put,
+        {one_year}, {std::nextafter(110.0, 109.0), 110.0}, {{11.0, 12.0}}
+    };
+    EXPECT_DOUBLE_EQ(grid.price(one_year, 110.0), 12.0);
+    EXPECT_THROW(
+        static_cast<void>(grid.price(one_year, 1.1, StrikeType::Moneyness, {.spot = 100.0})),
+        InvalidArgumentError
+    );
+}
+
+TEST(OptionPriceGridTest, LooksUpOnlyObservedPremiums) {
+    const OptionPriceGrid grid{
+        reference, Currency::USD, OptionType::Put,
+        {one_year, two_years}, {-5.0, 0.0, 5.0},
+        {{0.0, 1.5, 5.2}, {0.1, 2.0, 5.6}}
+    };
+
+    EXPECT_EQ(grid.currency(), Currency::USD);
+    EXPECT_EQ(grid.type(), OptionType::Put);
+    EXPECT_EQ(grid.expiries().back(), two_years);
+    EXPECT_DOUBLE_EQ(grid.strikes().front(), -5.0);
+    EXPECT_DOUBLE_EQ(grid.price(one_year, -5.0), 0.0);
+    EXPECT_DOUBLE_EQ(grid.price(two_years, 0.0), 2.0);
+    EXPECT_DOUBLE_EQ(grid.price(one_year, 5.0), 5.2);
+    EXPECT_THROW(static_cast<void>(grid.price(one_year, 1.0)), InvalidArgumentError);
+    EXPECT_THROW(
+        static_cast<void>(grid.price(one_year.add_days(1), 0.0)),
+        InvalidArgumentError
+    );
+    EXPECT_THROW(
+        static_cast<void>(grid.price(two_years, constants::quiet_nan)),
+        InvalidArgumentError
+    );
+}
+
+TEST(OptionPriceGridTest, RejectsInvalidAxesAndPrices) {
+    const auto grid = [](
+        std::vector<Date> expiries,
+        std::vector<Real> strikes,
+        std::vector<std::vector<Real>> prices
+    ) {
+        return OptionPriceGrid{
+            reference, Currency::USD, OptionType::Call,
+            std::move(expiries), std::move(strikes), std::move(prices)
+        };
+    };
+
+    EXPECT_THROW(grid({}, {}, {}), InvalidArgumentError);
+    EXPECT_THROW(grid({one_year}, {}, {{}}), InvalidArgumentError);
+    EXPECT_THROW(grid({reference}, {1.0}, {{1.0}}), InvalidArgumentError);
+    EXPECT_THROW(grid({one_year, one_year}, {1.0}, {{1.0}, {2.0}}), InvalidArgumentError);
+    EXPECT_THROW(grid({one_year}, {2.0, 1.0}, {{1.0, 2.0}}), InvalidArgumentError);
+    EXPECT_THROW(grid({one_year}, {constants::infinity}, {{1.0}}), InvalidArgumentError);
+    EXPECT_THROW(grid({one_year}, {1.0}, {}), InvalidArgumentError);
+    EXPECT_THROW(grid({one_year}, {1.0}, {{1.0, 2.0}}), InvalidArgumentError);
+    EXPECT_THROW(grid({one_year}, {1.0}, {{-0.1}}), InvalidArgumentError);
+    EXPECT_THROW(grid({one_year}, {1.0}, {{constants::quiet_nan}}), InvalidArgumentError);
+}
+
+TEST(VolatilityCurveTest, InterpolatesAnnualizedVolatilityByExpiryTime) {
+    const VolatilityCurve curve{
+        reference, {one_year, two_years}, {0.10, 0.30}, VolatilityType::Lognormal
+    };
+
+    EXPECT_EQ(curve.type(), VolatilityType::Lognormal);
+    EXPECT_EQ(curve.day_count(), DC::Actual365Fixed);
+    EXPECT_DOUBLE_EQ(curve.volatility(one_year), 0.10);
+    EXPECT_DOUBLE_EQ(curve.volatility(two_years), 0.30);
+    EXPECT_DOUBLE_EQ(curve.volatility(one_year.add_days(73)), 0.14);
+    EXPECT_THROW(static_cast<void>(curve.volatility(reference.add_days(1))), InvalidArgumentError);
+    EXPECT_THROW(static_cast<void>(curve.volatility(two_years.add_days(1))), InvalidArgumentError);
+}
+
+TEST(VolatilityCurveTest, UsesActualActualAcrossLeapYear) {
+    const VolatilityCurve curve{
+        reference, {Date{2027, 1, 1}, Date{2029, 1, 1}}, {0.1, 0.3},
+        VolatilityType::Lognormal, DC::ActualActual
+    };
+    // 2027 and 2028 each span one curve year despite their different lengths.
+    EXPECT_DOUBLE_EQ(curve.volatility(Date{2028, 1, 1}), 0.2);
+}
+
+TEST(VolatilityCurveTest, ChecksExtrapolatedVolatilityAndExpiry) {
+    const VolatilityCurve curve{
+        reference, {one_year, two_years}, {0.01, 0.0},
+        VolatilityType::Normal, DC::Actual360, ExtrapolationPolicy::Linear
+    };
+    EXPECT_DOUBLE_EQ(curve.volatility(two_years), 0.0);
+    EXPECT_DOUBLE_EQ(curve.volatility(one_year.add_days(-73)), 0.012);
+    EXPECT_THROW(static_cast<void>(curve.volatility(reference)), InvalidArgumentError);
+    EXPECT_THROW(static_cast<void>(curve.volatility(two_years.add_days(1))), NumericalError);
+}
+
+TEST(VolatilityCurveTest, RejectsInvalidPillarsAndConventions) {
+    constexpr auto type = VolatilityType::Normal;
+    EXPECT_THROW(VolatilityCurve(reference, {one_year}, {0.1}, type), InvalidArgumentError);
+    EXPECT_THROW(VolatilityCurve(
+        reference, {one_year, one_year}, {0.1, 0.2}, type
+    ), InvalidArgumentError);
+    EXPECT_THROW(VolatilityCurve(
+        reference, {reference, one_year}, {0.1, 0.2}, type
+    ), InvalidArgumentError);
+    EXPECT_THROW(VolatilityCurve(
+        reference, {one_year, two_years}, {0.1, -0.2}, type
+    ), InvalidArgumentError);
+    EXPECT_THROW(VolatilityCurve(
+        reference, {one_year, two_years}, {0.1, 0.2}, type, DC::Thirty360
+    ), InvalidArgumentError);
+    EXPECT_THROW(VolatilityCurve(
+        reference, {one_year, two_years}, {0.1, 0.2}, static_cast<VolatilityType>(99)
+    ), InvalidArgumentError);
+}
+
+TEST(VolatilitySurfaceTest, InterpolatesByAbsoluteStrikeAndExpiry) {
+    const VolatilitySurface surface{
+        reference, {one_year, two_years}, {90.0, 100.0, 120.0},
+        {{0.30, 0.20, 0.24}, {0.35, 0.30, 0.38}}, VolatilityType::Lognormal
+    };
+    EXPECT_EQ(surface.type(), VolatilityType::Lognormal);
+    EXPECT_DOUBLE_EQ(surface.volatility(one_year, 120.0), 0.24);
+    EXPECT_DOUBLE_EQ(surface.volatility(two_years, 90.0), 0.35);
+    // At strike 105 the two rows give 21% and 32%, 73 days is 1/5 year.
+    EXPECT_DOUBLE_EQ(surface.volatility(one_year.add_days(73), 105.0), 0.232);
+    EXPECT_THROW(static_cast<void>(surface.volatility(one_year, 89.0)), InvalidArgumentError);
+}
+
+TEST(VolatilitySurfaceTest, FlatExtrapolationRespectsStrikeAndExpiryDomains) {
+    const VolatilitySurface normal{
+        reference, {one_year, two_years}, {-0.01, 0.01},
+        {{0.0, 0.02}, {0.02, 0.04}}, VolatilityType::Normal,
+        DC::Actual360, ExtrapolationPolicy::Flat
+    };
+    EXPECT_EQ(normal.day_count(), DC::Actual360);
+    EXPECT_DOUBLE_EQ(normal.volatility(one_year, 0.0), 0.01);
+    EXPECT_DOUBLE_EQ(normal.volatility(reference.add_days(1), -0.05), 0.0);
+    EXPECT_DOUBLE_EQ(normal.volatility(two_years.add_days(1), 0.03), 0.04);
+    EXPECT_THROW(static_cast<void>(normal.volatility(reference, 0.0)), InvalidArgumentError);
+
+    const VolatilitySurface lognormal{
+        reference, {one_year, two_years}, {1.0, 2.0},
+        {{0.1, 0.2}, {0.2, 0.3}}, VolatilityType::Lognormal,
+        dc, ExtrapolationPolicy::Flat
+    };
+    EXPECT_THROW(static_cast<void>(lognormal.volatility(one_year, 0.0)), InvalidArgumentError);
+}
+
+TEST(VolatilitySurfaceTest, RejectsInvalidGrids) {
+    constexpr auto type = VolatilityType::Lognormal;
+    EXPECT_THROW(VolatilitySurface(
+        reference, {one_year, two_years}, {0.0, 1.0}, {{0.1, 0.2}, {0.2, 0.3}}, type
+    ), InvalidArgumentError);
+    EXPECT_THROW(VolatilitySurface(
+        reference, {one_year, two_years}, {1.0, 1.0}, {{0.1, 0.2}, {0.2, 0.3}}, type
+    ), InvalidArgumentError);
+    EXPECT_THROW(VolatilitySurface(
+        reference, {one_year, two_years}, {1.0, 2.0}, {{0.1, 0.2}, {0.2}}, type
+    ), InvalidArgumentError);
+    EXPECT_THROW(VolatilitySurface(
+        reference, {one_year, two_years}, {1.0, 2.0},
+        {{0.1, 0.2}, {0.2, constants::infinity}}, type
+    ), InvalidArgumentError);
+}
+
+TEST(MarketDataTest, KeepsQuotesAndVolatilityModelsSeparate) {
+    MarketData market{reference};
+    market.add_flat_volatility("ABC", 0.15);
+    market.add_dividend_schedule("ABC", DividendSchedule{
+        Currency::EUR, {{one_year, one_year, 0.75}}
+    });
+    market.add_option_price_grid("ABC", {
+        reference, Currency::EUR, OptionType::Call, {one_year}, {100.0}, {{8.0}}
+    });
+    market.add_volatility_curve("ABC", {
+        reference, {one_year, two_years}, {0.18, 0.22}, VolatilityType::Lognormal
+    });
+    market.add_volatility_surface("ABC", {
+        reference, {one_year, two_years}, {90.0, 100.0},
+        {{0.21, 0.20}, {0.25, 0.22}}, VolatilityType::Lognormal
+    });
+
+    EXPECT_TRUE(market.has_dividend_schedule("ABC"));
+    EXPECT_TRUE(market.has_option_price_grid("ABC"));
+    EXPECT_TRUE(market.has_volatility_curve("ABC"));
+    EXPECT_TRUE(market.has_volatility_surface("ABC"));
+    EXPECT_THROW(market.add_option_price_grid("ABC", {
+        reference, Currency::USD, OptionType::Put, {one_year}, {100.0}, {{5.0}}
+    }), InvalidArgumentError);
+    EXPECT_DOUBLE_EQ(market.option_price_grid("ABC").price(one_year, 100.0), 8.0);
+    EXPECT_DOUBLE_EQ(market.dividend_schedule("ABC").dividends().front().amount, 0.75);
+    EXPECT_DOUBLE_EQ(market.flat_volatility("ABC").value, 0.15);
+    EXPECT_DOUBLE_EQ(market.volatility_curve("ABC").volatility(one_year), 0.18);
+    EXPECT_DOUBLE_EQ(market.volatility_surface("ABC").volatility(one_year, 100.0), 0.20);
+}
+
+TEST(MarketDataTest, RejectsMismatchedReferenceDatesBeforeInsertion) {
+    MarketData market{one_year};
+    EXPECT_THROW(market.add_volatility_curve("x", {
+        reference, {one_year, two_years}, {0.1, 0.2}, VolatilityType::Normal
+    }), InvalidArgumentError);
+    EXPECT_THROW(market.add_volatility_surface("x", {
+        reference, {one_year, two_years}, {1.0, 2.0},
+        {{0.1, 0.2}, {0.2, 0.3}}, VolatilityType::Normal
+    }), InvalidArgumentError);
+    EXPECT_THROW(market.add_option_price_grid("x", {
+        reference, Currency::USD, OptionType::Call, {two_years}, {1.0}, {{0.1}}
+    }), InvalidArgumentError);
+    EXPECT_THROW(market.add_dividend_schedule("", DividendSchedule{Currency::EUR}),
+                 InvalidArgumentError);
+
+    EXPECT_FALSE(market.has_dividend_schedule(""));
+    EXPECT_FALSE(market.has_volatility_curve("x"));
+    EXPECT_FALSE(market.has_volatility_surface("x"));
+    EXPECT_FALSE(market.has_option_price_grid("x"));
+    EXPECT_THROW(static_cast<void>(market.dividend_schedule("x")), InvalidArgumentError);
+    EXPECT_THROW(static_cast<void>(market.volatility_curve("x")), InvalidArgumentError);
+    EXPECT_THROW(static_cast<void>(market.volatility_surface("x")), InvalidArgumentError);
+    EXPECT_THROW(static_cast<void>(market.option_price_grid("x")), InvalidArgumentError);
+}
 
 TEST(MarketDataTest, KeepsDiscountAndProjectionCurvesSeparate) {
     MarketData market{reference};

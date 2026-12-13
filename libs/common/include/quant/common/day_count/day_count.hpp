@@ -23,6 +23,19 @@ enum class DayCountConvention {
 
 namespace detail {
 
+// Curve time must increase strictly even between pillars.
+inline void validate_curve_day_count(DayCountConvention day_count) {
+    if (day_count != DayCountConvention::ActualActual &&
+        day_count != DayCountConvention::Actual360 &&
+        day_count != DayCountConvention::Actual365Fixed &&
+        day_count != DayCountConvention::Actual365E) {
+        throw core::InvalidArgumentError(
+            "Curve time requires ActualActual, Actual360, "
+            "Actual365Fixed or Actual365E"
+        );
+    }
+}
+
 [[nodiscard]] inline double days_in_year(int year) noexcept {
     return std::chrono::year{year}.is_leap()
         ? 366.0

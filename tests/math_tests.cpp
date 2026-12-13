@@ -1261,6 +1261,7 @@ TEST(BilinearInterpolationTests, ReturnsExactGridPoints) {
         }
     );
 
+    EXPECT_EQ(interpolation.x_coordinates(), (std::vector<double>{0.0, 1.0}));
     EXPECT_DOUBLE_EQ(interpolation(0.0, 0.0), 1.0);
     EXPECT_DOUBLE_EQ(interpolation(1.0, 0.0), 2.0);
     EXPECT_DOUBLE_EQ(interpolation(0.0, 1.0), 3.0);

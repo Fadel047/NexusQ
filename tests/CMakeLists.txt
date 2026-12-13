@@ -73,3 +73,27 @@ target_link_libraries(nexusq_common_tests
 )
 
 gtest_discover_tests(nexusq_common_tests)
+
+# Engines tests
+
+add_executable(nexusq_engines_tests engines_tests.cpp)
+
+target_link_libraries(nexusq_engines_tests
+    PRIVATE
+        NexusQ::engines
+        GTest::gtest_main
+)
+
+gtest_discover_tests(nexusq_engines_tests)
+
+# Equity tests
+
+add_executable(nexusq_equity_tests equity_tests.cpp)
+
+target_link_libraries(nexusq_equity_tests
+    PRIVATE
+        NexusQ::equity
+        GTest::gtest_main
+)
+
+gtest_discover_tests(nexusq_equity_tests)

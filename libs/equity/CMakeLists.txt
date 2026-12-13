@@ -10,3 +10,8 @@ target_include_directories(nexusq_equity
 target_compile_features(nexusq_equity
     INTERFACE cxx_std_20
 )
+
+target_link_libraries(nexusq_equity
+    INTERFACE
+        NexusQ::engines
+)

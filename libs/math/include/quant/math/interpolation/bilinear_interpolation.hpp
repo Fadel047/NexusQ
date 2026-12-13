@@ -123,6 +123,11 @@ public:
     }
 
     [[nodiscard]]
+    const std::vector<core::Real>& x_coordinates() const noexcept {
+        return x_;
+    }
+
+    [[nodiscard]]
     core::Size x_size() const noexcept {
         return x_.size();
     }

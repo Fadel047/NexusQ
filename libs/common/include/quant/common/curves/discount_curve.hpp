@@ -132,15 +132,7 @@ private:
         DayCountConvention day_count,
         math::ExtrapolationPolicy extrapolation
     ) {
-        if (day_count != DayCountConvention::ActualActual &&
-            day_count != DayCountConvention::Actual360 &&
-            day_count != DayCountConvention::Actual365Fixed &&
-            day_count != DayCountConvention::Actual365E) {
-            throw core::InvalidArgumentError(
-                "Curve time requires ActualActual, Actual360, "
-                "Actual365Fixed or Actual365E"
-            );
-        }
+        detail::validate_curve_day_count(day_count);
 
         if (
             pillar_dates.empty()
